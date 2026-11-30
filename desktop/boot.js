@@ -1,10 +1,13 @@
 let initialized = false;
+let busy = false;
 function fields() {
   const mode = document.getElementById("mode").value;
   document.getElementById("address-row").hidden = mode === "standalone";
   document.getElementById("fingerprint-row").hidden = mode !== "client";
 }
 const render = (value) => {
+  document.getElementById("firewall-section").hidden =
+    value.connection?.mode !== "server";
   document.getElementById("status").textContent = value.message;
   document.getElementById("actions").hidden = !value.error;
   if (!initialized && value.connection) {
@@ -25,14 +28,30 @@ const render = (value) => {
     document.getElementById("lan-fingerprint").value = value.lan.fingerprint;
     document.getElementById("lan-certificate").textContent =
       "Public certificate: " + value.lan.certificate;
+    document.getElementById("root-fingerprint").value =
+      value.lan.rootFingerprint || "";
   }
 };
+document.getElementById("export-root").addEventListener("click", async () => {
+  try {
+    const result = await window.desktopPreview.exportRoot();
+    if (result)
+      document.getElementById("root-export").textContent =
+        `Verified public root exported: ${result.path}. SHA-256: ${result.fingerprint}`;
+  } catch (error) {
+    document.getElementById("root-export").textContent = error.message;
+  }
+});
 fields();
 document.getElementById("mode").addEventListener("change", fields);
 document
   .getElementById("connection")
   .addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (busy) return;
+    busy = true;
+    const button = event.target.querySelector('button[type="submit"]');
+    button.disabled = true;
     try {
       await window.desktopPreview.configure({
         mode: document.getElementById("mode").value,
@@ -41,6 +60,40 @@ document
       });
     } catch (error) {
       document.getElementById("status").textContent = error.message;
+    } finally {
+      busy = false;
+      button.disabled = false;
+    }
+  });
+document
+  .getElementById("configure-firewall")
+  .addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    document.getElementById("firewall-status").textContent =
+      "Waiting for Windows administrator approval...";
+    try {
+      document.getElementById("firewall-status").textContent =
+        await window.desktopPreview.configureFirewall();
+    } catch (error) {
+      document.getElementById("firewall-status").textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+document
+  .getElementById("remove-firewall")
+  .addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      document.getElementById("remove-firewall-status").textContent =
+        await window.desktopPreview.removeFirewall();
+    } catch (error) {
+      document.getElementById("remove-firewall-status").textContent =
+        error.message;
+    } finally {
+      button.disabled = false;
     }
   });
 window.desktopPreview.status().then(render);

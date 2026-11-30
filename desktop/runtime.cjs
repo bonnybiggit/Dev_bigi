@@ -15,6 +15,7 @@ const { connectionInput, validateAddress } = require("./network.cjs");
 let server,
   lanServer,
   stopBackups,
+  stopCloudSync,
   settings,
   closing = false;
 const connections = new Map();
@@ -44,6 +45,7 @@ async function shutdown() {
   closing = true;
   try {
     const backupsDone = stopBackups?.();
+    const cloudDone = stopCloudSync?.();
     const listenersClosed = Promise.all(
       [server, lanServer].filter(Boolean).map(
         (s) =>
@@ -59,6 +61,7 @@ async function shutdown() {
       if (active === 0) socket.destroy();
     await listenersClosed;
     await backupsDone;
+    await cloudDone;
     await mongoose.disconnect();
     if (settings) await stopMongo(settings.root, settings.mongoCredentials);
     send({ type: "stopped" });
@@ -105,6 +108,10 @@ async function start(value) {
   const { createApp } = await load("app.js");
   const { BackupService } = await load("services/backups.js");
   const { desktopGateway } = await load("services/desktopGateway.js");
+  const { readCloudConfig } = await load("services/cloudProtocol.js");
+  const cloud = readCloudConfig(process.env);
+  if (cloud.CLOUD_SYNC_MODE === "receiver")
+    throw new Error("The desktop school server cannot be a cloud receiver.");
   let handler;
   server = http.createServer((req, res) =>
     handler ? handler(req, res) : res.writeHead(503).end(),
@@ -116,12 +123,14 @@ async function start(value) {
   });
   const origin = `http://127.0.0.1:${server.address().port}`;
   const config = {
+    ...cloud,
     NODE_ENV: "development",
     MONGODB_URI: uri,
     JWT_SECRET: value.jwt,
     FRONTEND_ORIGIN: origin,
     BACKUPS_ENABLED: true,
     DESKTOP_MODE: true,
+    TENANT_BACKUP_DIRECTORY: path.join(value.root, "backups", "schools"),
   };
   const backups = new BackupService(config, {
     folder: path.join(value.root, "backups"),
@@ -134,12 +143,14 @@ async function start(value) {
     api,
   });
   stopBackups = backups.start();
+  stopCloudSync = api.locals.cloudSync.start();
   let lan;
   if (connection.mode === "server") {
     const tls = await ensureTls(
       value.root,
       connection.serverUrl,
       value.tlsPassword,
+      bindAddress,
     );
     const lanConfig = {
       ...config,
@@ -173,6 +184,8 @@ async function start(value) {
       serverUrl: connection.serverUrl,
       fingerprint: tls.fingerprint,
       certificate: tls.certificate,
+      rootCertificate: tls.rootCertificate,
+      rootFingerprint: tls.rootFingerprint,
     };
   }
   send({ type: "ready", origin, lan });

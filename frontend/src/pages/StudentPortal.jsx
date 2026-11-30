@@ -1,14 +1,14 @@
 ﻿import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { studentPortalApi } from "../lib/studentPortal";
-import { errorMessage } from "../lib/api";
+import { api, errorMessage } from "../lib/api";
 import { money } from "../lib/finance";
 import { markText } from "../lib/examinations";
 import { useAuth } from "../context/AuthContext";
 import Pagination from "../components/Pagination";
 import SchoolIdentity from "../components/SchoolIdentity";
-export default function StudentPortal({ mode }) {
-  const { id } = useParams();
+export default function StudentPortal({ mode, parent = false }) {
+  const { id, childId } = useParams();
+  const base = parent ? `/parent/children/${childId}` : "/student";
   const { user, changePassword } = useAuth();
   const [context, setContext] = useState(null),
     [data, setData] = useState(null),
@@ -31,18 +31,19 @@ export default function StudentPortal({ mode }) {
           ? `fees/receipts/${id}`
           : mode;
     Promise.all([
-      studentPortalApi.get("context"),
-      studentPortalApi.get(
-        endpoint,
-        ["attendance", "report-cards", "fees"].includes(endpoint)
-          ? {
-              ...(sessionId ? { sessionId } : {}),
-              ...(termId ? { termId } : {}),
-              page,
-              limit: 25,
-            }
-          : {},
-      ),
+      api.get(`${base}/context`).then((r) => r.data),
+      api
+        .get(`${base}/${endpoint}`, {
+          params: ["attendance", "report-cards", "fees"].includes(endpoint)
+            ? {
+                ...(sessionId ? { sessionId } : {}),
+                ...(termId ? { termId } : {}),
+                page,
+                limit: 25,
+              }
+            : {},
+        })
+        .then((r) => r.data),
     ])
       .then(([c, d]) => {
         if (live) {
@@ -56,7 +57,7 @@ export default function StudentPortal({ mode }) {
     return () => {
       live = false;
     };
-  }, [mode, id, sessionId, termId, page, revision]);
+  }, [mode, id, sessionId, termId, page, revision, base]);
   async function password(e) {
     e.preventDefault();
     const formElement = e.currentTarget;
@@ -101,7 +102,9 @@ export default function StudentPortal({ mode }) {
     <div className="teacher-workspace">
       <div className="page-heading no-print">
         <div>
-          <div className="eyebrow">STUDENT PORTAL</div>
+          <div className="eyebrow">
+            {parent ? "CHILD RECORDS" : "STUDENT PORTAL"}
+          </div>
           <h1>{mode === "dashboard" ? `Welcome, ${name}` : titles[mode]}</h1>
           {context && (
             <p>
@@ -174,19 +177,19 @@ export default function StudentPortal({ mode }) {
               <section className="panel">
                 <h2>Quick links</h2>
                 <p>
-                  <Link to="/student/results">My results</Link> -{" "}
-                  <Link to="/student/attendance">My attendance</Link> -{" "}
-                  <Link to="/student/report-cards">My report cards</Link>
+                  <Link to={`${base}/results`}>Results</Link> -{" "}
+                  <Link to={`${base}/attendance`}>Attendance</Link> -{" "}
+                  <Link to={`${base}/report-cards`}>Report cards</Link>
                 </p>
                 <h2>Recent published academic activity</h2>
                 {data.recent.length ? (
                   data.recent.map((c) => (
                     <p key={c._id}>
-                      <Link to={`/student/report-cards/${c._id}`}>
-                        {c.name}
-                      </Link>{" "}
-                      - {c.grade} - {markText(c.averageHundredths)}% -{" "}
-                      {new Date(c.createdAt).toLocaleDateString()}
+                      <Link to={`${base}/report-cards/${c._id}`}>{c.name}</Link>{" "}
+                      {c.clearance?.allowed === false
+                        ? " - Fee clearance required"
+                        : ` - ${c.grade} - ${markText(c.averageHundredths)}%`}{" "}
+                      - {new Date(c.createdAt).toLocaleDateString()}
                     </p>
                   ))
                 ) : (
@@ -338,12 +341,16 @@ export default function StudentPortal({ mode }) {
                   <article key={c._id}>
                     <h2>{c.examinationName}</h2>
                     <p>
-                      {c.sessionName} - {c.termName} - {c.grade} -{" "}
-                      {markText(c.averageHundredths)}%
+                      {c.sessionName} - {c.termName} -{" "}
+                      {c.clearance?.allowed === false
+                        ? `Fee clearance required (${c.clearance.status === "awaiting_invoice" ? "contact the school" : money(c.clearance.balanceMinor) + " outstanding"})`
+                        : `${c.grade} - ${markText(c.averageHundredths)}%`}
                     </p>
-                    <Link to={`/student/report-cards/${c._id}`}>
-                      View scores and printable report card
-                    </Link>
+                    {c.clearance?.allowed !== false && (
+                      <Link to={`${base}/report-cards/${c._id}`}>
+                        View scores and printable report card
+                      </Link>
+                    )}
                   </article>
                 ))}
               {mode === "fees" && (
@@ -374,7 +381,7 @@ export default function StudentPortal({ mode }) {
                         {p.reference} - {money(p.amountMinor)} -{" "}
                         {p.paidOn.slice(0, 10)} - {p.status}{" "}
                         {p.status === "posted" && (
-                          <Link to={`/student/fees/receipts/${p._id}`}>
+                          <Link to={`${base}/fees/receipts/${p._id}`}>
                             Print receipt
                           </Link>
                         )}

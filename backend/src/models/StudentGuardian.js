@@ -22,6 +22,7 @@ const schema = new mongoose.Schema(
       required: true,
     },
     isActive: { type: Boolean, default: true, required: true },
+    portalVerified: { type: Boolean, default: false },
     removedAt: { type: Date, default: null },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,

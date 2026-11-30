@@ -8,8 +8,10 @@ import { School } from "../models/School.js";
 import { authenticate, publicUser, requireRoles } from "../middleware/auth.js";
 import { Staff } from "../models/Staff.js";
 import { Student } from "../models/Student.js";
+import { Guardian } from "../models/Guardian.js";
 import { objectId } from "../validation/academic.js";
 import { schoolBranding } from "../services/branding.js";
+import { assertReplicaFresh } from "../services/cloudSync.js";
 const loginSchema = z
   .object({
     email: z
@@ -24,7 +26,10 @@ export function authRoutes(config) {
   const router = Router();
   const cookie = {
     httpOnly: true,
-    secure: config.SECURE_COOKIES === true || config.NODE_ENV === "production",
+    secure:
+      config.CLOUD_SYNC_MODE === "receiver" ||
+      config.SECURE_COOKIES === true ||
+      config.NODE_ENV === "production",
     sameSite:
       config.SECURE_COOKIES === true
         ? "strict"
@@ -41,6 +46,14 @@ export function authRoutes(config) {
     message: { message: "Too many attempts. Try again in 15 minutes." },
   });
   async function issueSession(res, user) {
+    if (config.CLOUD_SYNC_MODE === "receiver" && user.mustChangePassword)
+      return res
+        .status(403)
+        .json({
+          message:
+            "Complete temporary password setup on the school LAN before remote sign-in.",
+        });
+    await assertReplicaFresh(config, user.schoolId);
     const school = user.schoolId ? await School.findById(user.schoolId) : null;
     const token = jwt.sign(
       { version: user.sessionVersion ?? 0 },
@@ -77,14 +90,23 @@ export function authRoutes(config) {
       (input.schoolId &&
         String(user.schoolId).toLowerCase() !== input.schoolId.toLowerCase())
     )
-      return res
-        .status(401)
-        .json({ message: "Invalid administrator credentials." });
-    if (["school_admin", "teacher"].includes(role)) {
+      return res.status(401).json({ message: "Invalid sign-in credentials." });
+    if (["school_admin", "teacher", "parent"].includes(role)) {
       const school = await School.findById(user.schoolId);
       if (!school || school.status !== "active")
         return res.status(403).json({ message: "School access is suspended." });
     }
+    if (
+      role === "parent" &&
+      !(await Guardian.exists({
+        _id: user.guardianId,
+        schoolId: user.schoolId,
+        status: "active",
+      }))
+    )
+      return res
+        .status(403)
+        .json({ message: "Parent portal access is unavailable." });
     if (
       role === "teacher" &&
       !(await Staff.exists({
@@ -102,6 +124,7 @@ export function authRoutes(config) {
   router.post("/login", loginLimiter, login("super_admin"));
   router.post("/school-login", loginLimiter, login("school_admin"));
   router.post("/teacher-login", loginLimiter, login("teacher"));
+  router.post("/parent-login", loginLimiter, login("parent"));
   router.post("/student-login", loginLimiter, async (req, res) => {
     const input = z
       .object({
@@ -146,7 +169,7 @@ export function authRoutes(config) {
   router.post(
     "/change-password",
     authenticate(config),
-    requireRoles("school_admin", "teacher", "student"),
+    requireRoles("school_admin", "teacher", "student", "parent"),
     rateLimit({
       windowMs: 15 * 60 * 1000,
       limit: 10,

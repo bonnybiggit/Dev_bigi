@@ -4,7 +4,35 @@ const {
   connectionInput,
   validateAddress,
   certificateMatches,
+  detectedServerUrl,
 } = require("../network.cjs");
+test("Main Server detects one private interface and requires a choice for ambiguous networks", () => {
+  const entry = (address, internal = false) => ({
+    address,
+    internal,
+    family: "IPv4",
+  });
+  assert.equal(
+    detectedServerUrl({
+      wifi: [entry("10.29.37.101")],
+      loop: [entry("127.0.0.1", true)],
+    }),
+    "https://10.29.37.101:5443",
+  );
+  assert.throws(
+    () => detectedServerUrl({ wifi: [entry("8.8.8.8")] }),
+    /No private LAN/,
+  );
+  assert.throws(
+    () =>
+      detectedServerUrl({ wifi: [entry("10.0.0.2"), entry("192.168.1.2")] }),
+    /Several private LAN/,
+  );
+  assert.throws(
+    () => connectionInput({ mode: "client", serverUrl: "" }),
+    /Enter an HTTPS/,
+  );
+});
 test("connection modes reject plaintext, public hosts, credentials, paths and missing pins", async () => {
   assert.deepEqual(connectionInput({ mode: "standalone" }), {
     mode: "standalone",

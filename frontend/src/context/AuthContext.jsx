@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { api } from "../lib/api";
 const AuthContext = createContext(null);
 const schoolLoginPath = (user) =>
-  `${user.role === "student" ? "/student-login" : user.role === "teacher" ? "/teacher-login" : user.role === "school_admin" ? "/school-login" : "/login"}${user.schoolId ? `?school=${user.schoolId}` : ""}`;
+  `${user.role === "parent" ? "/parent-login" : user.role === "student" ? "/student-login" : user.role === "teacher" ? "/teacher-login" : user.role === "school_admin" ? "/school-login" : "/login"}${user.schoolId ? `?school=${user.schoolId}` : ""}`;
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [school, setSchool] = useState(null);
@@ -37,15 +37,18 @@ export function AuthProvider({ children }) {
     schoolLogin = false,
     teacherLogin = false,
     studentLogin = false,
+    parentLogin = false,
   ) => {
     const { data } = await api.post(
-      studentLogin
-        ? "/auth/student-login"
-        : teacherLogin
-          ? "/auth/teacher-login"
-          : schoolLogin
-            ? "/auth/school-login"
-            : "/auth/login",
+      parentLogin
+        ? "/auth/parent-login"
+        : studentLogin
+          ? "/auth/student-login"
+          : teacherLogin
+            ? "/auth/teacher-login"
+            : schoolLogin
+              ? "/auth/school-login"
+              : "/auth/login",
       credentials,
     );
     setUser(data.user);

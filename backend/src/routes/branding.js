@@ -6,8 +6,9 @@ import { SchoolLogo } from "../models/SchoolLogo.js";
 import { objectId } from "../validation/academic.js";
 import { schoolBranding } from "../services/branding.js";
 import { fail } from "../services/schoolConfiguration.js";
+import { assertReplicaFresh } from "../services/cloudSync.js";
 
-export function brandingRoutes() {
+export function brandingRoutes(config = {}) {
   const router = Router();
   router.use(
     rateLimit({
@@ -23,6 +24,7 @@ export function brandingRoutes() {
   });
   // Deliberately public identity only: required before authentication on school login pages.
   router.get("/schools/:schoolId", async (req, res) => {
+    await assertReplicaFresh(config, objectId.parse(req.params.schoolId));
     const school = await School.findOne({
       _id: objectId.parse(req.params.schoolId),
       status: "active",
@@ -33,6 +35,7 @@ export function brandingRoutes() {
   router.get("/schools/:schoolId/logos/:logoId", async (req, res) => {
     const schoolId = objectId.parse(req.params.schoolId),
       logoId = objectId.parse(req.params.logoId);
+    await assertReplicaFresh(config, schoolId);
     if (!(await School.exists({ _id: schoolId, status: "active" })))
       fail(404, "Logo not found.");
     const logo = await SchoolLogo.findOne({ _id: logoId, schoolId }).select(

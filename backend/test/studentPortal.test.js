@@ -18,6 +18,9 @@ import { Attendance } from "../src/models/Attendance.js";
 import { Examination } from "../src/models/Examination.js";
 import { ReportCard } from "../src/models/Result.js";
 import { Invoice, Payment } from "../src/models/Finance.js";
+import { Guardian } from "../src/models/Guardian.js";
+import { StudentGuardian } from "../src/models/StudentGuardian.js";
+import { ParentPortalAudit, FeeClearance } from "../src/models/ParentPortal.js";
 const config = {
   NODE_ENV: "test",
   JWT_SECRET: "student-portal-test-secret-over-32-characters",
@@ -92,6 +95,10 @@ before(
         ReportCard,
         Invoice,
         Payment,
+        Guardian,
+        StudentGuardian,
+        ParentPortalAudit,
+        FeeClearance,
       ].map((m) => m.init()),
     );
     const passwordHash = await bcrypt.hash("Admin-password-123!", 4);
@@ -743,3 +750,720 @@ test("student login remains rate limited and rejects field injection", async () 
     );
   assert.equal((await signin(local, "Student-password-123!")).status, 429);
 });
+
+let guardian,
+  foreignGuardian,
+  parentAgent,
+  parentTemp,
+  otherTerm,
+  settledPayment;
+const parentPassword = "Parent-private-password-2026!";
+const parentBase = (person) => `/api/parent/children/${person.id}`;
+const manageParent = (body) =>
+  write(
+    adminAgent,
+    "post",
+    `/api/school/guardians/${guardian.id}/portal-account`,
+    body,
+  );
+const verify = (person, verified = true) =>
+  write(
+    adminAgent,
+    "put",
+    `/api/school/guardians/${guardian.id}/portal-links/${person.id}`,
+    {
+      verified,
+      reason: "School checked identity and child authority in person",
+    },
+  );
+const policy = (person, enabled = true, exempt = false, period = term) =>
+  write(
+    adminAgent,
+    "put",
+    `/api/school/students/${person.id}/fee-clearance/${period.id}`,
+    { enabled, exempt, reason: "Approved term clearance policy" },
+  );
+const parentSignin = (agent = parentAgent, password = parentPassword) =>
+  write(agent, "post", "/api/auth/parent-login", {
+    email: "parent@portal.test",
+    password,
+    schoolId: school.id,
+  });
+
+test("parent accounts are admin-managed, unique, private and require first password change", async () => {
+  app = createApp(config);
+  adminAgent = request.agent(app);
+  parentAgent = request.agent(app);
+  await Payment.updateOne({ _id: payment._id }, { status: "posted" });
+  assert.equal(
+    (
+      await write(adminAgent, "post", "/api/auth/school-login", {
+        email: admin.email,
+        password: "Admin-password-123!",
+      })
+    ).status,
+    200,
+  );
+  [guardian, foreignGuardian] = await Guardian.create(
+    [school, foreignSchool].map((s) => ({
+      schoolId: s._id,
+      fullName: "Verified Parent",
+      primaryPhone: "08012345678",
+      address: "Private home",
+      createdBy: admin._id,
+      updatedBy: admin._id,
+    })),
+  );
+  assert.equal(
+    (
+      await write(
+        request(app),
+        "post",
+        `/api/school/guardians/${guardian.id}/portal-account`,
+        { action: "create" },
+      )
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await write(
+        adminAgent,
+        "post",
+        `/api/school/guardians/${foreignGuardian.id}/portal-account`,
+        { action: "create", email: "foreign@portal.test", reason: "Verified" },
+      )
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await manageParent({
+        action: "create",
+        email: "parent@portal.test",
+        reason: "Checked guardian",
+        role: "school_admin",
+      })
+    ).status,
+    400,
+  );
+  const result = await manageParent({
+    action: "create",
+    email: "parent@portal.test",
+    reason: "Checked guardian identity",
+  });
+  assert.equal(result.status, 201, JSON.stringify(result.body));
+  parentTemp = result.body.temporaryPassword;
+  const stored = await User.findOne({ guardianId: guardian._id }).select(
+    "+passwordHash",
+  );
+  assert.equal(stored.role, "parent");
+  assert.notEqual(stored.passwordHash, parentTemp);
+  assert(await bcrypt.compare(parentTemp, stored.passwordHash));
+  assert.equal(
+    (
+      await manageParent({
+        action: "create",
+        email: "duplicate@portal.test",
+        reason: "Duplicate attempt",
+      })
+    ).status,
+    409,
+  );
+  assert.equal((await parentSignin(parentAgent, parentTemp)).status, 200);
+  assert.equal(
+    (await parentAgent.get("/api/parent/children")).body.code,
+    "PASSWORD_CHANGE_REQUIRED",
+  );
+  assert.equal(
+    (await change(parentAgent, parentTemp, parentPassword)).status,
+    200,
+  );
+  const details = await adminAgent.get(
+    `/api/school/guardians/${guardian.id}/portal-account`,
+  );
+  assert(!JSON.stringify(details.body).includes(parentTemp));
+  assert(!JSON.stringify(details.body).includes("passwordHash"));
+});
+
+test("guardian contact relationships grant no access until each child is separately verified", async () => {
+  for (const person of [student, peer])
+    await StudentGuardian.create({
+      schoolId: school._id,
+      guardianId: guardian._id,
+      studentId: person._id,
+      relationship: "guardian",
+      createdBy: admin._id,
+      updatedBy: admin._id,
+    });
+  assert.deepEqual(
+    (await parentAgent.get("/api/parent/children")).body.children,
+    [],
+  );
+  assert.equal(
+    (await parentAgent.get(parentBase(student) + "/profile")).status,
+    404,
+  );
+  assert.equal((await verify(foreign)).status, 404);
+  assert.equal((await verify(student)).status, 200);
+  assert.equal(
+    (await parentAgent.get("/api/parent/children")).body.children.length,
+    1,
+  );
+  assert.equal(
+    (await parentAgent.get(parentBase(peer) + "/profile")).status,
+    404,
+  );
+  assert.equal((await verify(peer)).status, 200);
+  const children = await parentAgent.get("/api/parent/children");
+  assert.equal(children.body.children.length, 2);
+  assert(!JSON.stringify(children.body).includes("Private home"));
+});
+
+test("parent child endpoints isolate siblings and tenants and preserve all existing roles", async () => {
+  for (const suffix of [
+    "profile",
+    "dashboard",
+    "attendance",
+    "fees",
+    "report-cards",
+  ]) {
+    assert.equal(
+      (await parentAgent.get(parentBase(student) + "/" + suffix)).status,
+      200,
+      suffix,
+    );
+    assert.equal(
+      (await parentAgent.get(parentBase(foreign) + "/" + suffix)).status,
+      404,
+    );
+    assert.equal(
+      (await request(app).get(parentBase(student) + "/" + suffix)).status,
+      401,
+    );
+    assert.equal(
+      (await adminAgent.get(parentBase(student) + "/" + suffix)).status,
+      403,
+    );
+  }
+  assert.equal(
+    (
+      await parentAgent.get(
+        parentBase(student) + "/report-cards/" + peerCard.id,
+      )
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await parentAgent.get(
+        parentBase(student) + "/report-cards/" + foreignCard.id,
+      )
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await parentAgent.get(
+        parentBase(student) + "/fees/receipts/" + peerPayment.id,
+      )
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await parentAgent.get(
+        parentBase(student) + "/fees/receipts/" + payment.id,
+      )
+    ).status,
+    200,
+  );
+  const receipt = await parentAgent.get(
+    parentBase(student) + "/fees/receipts/" + payment.id,
+  );
+  assert(!JSON.stringify(receipt.body).includes("Private internal note"));
+  assert(!JSON.stringify(receipt.body).includes("Internal admin name"));
+  for (const path of [
+    "/api/student/context",
+    "/api/school/dashboard",
+    "/api/teacher/dashboard",
+    "/api/schools",
+    "/api/school/finance/payments",
+  ])
+    assert.equal((await parentAgent.get(path)).status, 403, path);
+  assert.equal(
+    (await write(parentAgent, "post", "/api/school/finance/payments", {}))
+      .status,
+    403,
+  );
+  assert.equal(
+    (
+      await write(
+        parentAgent,
+        "put",
+        `/api/school/students/${student.id}/fee-clearance/${term.id}`,
+        { enabled: false, exempt: true, reason: "Bypass" },
+      )
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await parentAgent
+        .put(`/api/school/guardians/${guardian.id}/portal-links/${foreign.id}`)
+        .send({ verified: true, reason: "Bypass" })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await parentAgent.get(
+        parentBase(student) + "/report-cards?studentId=" + peer.id,
+      )
+    ).status,
+    400,
+  );
+  const cards = await parentAgent.get(
+    parentBase(student) + "/report-cards/" + card.id,
+  );
+  assert.equal(cards.status, 200);
+  assert(!JSON.stringify(cards.body).includes("must not expose"));
+});
+
+test("fee clearance hides every score/grade surface in parent and student portals, independently for each sibling and term", async () => {
+  assert.equal(
+    (
+      await write(adminAgent, "put", "/api/school/student-portal-settings", {
+        enabled: true,
+      })
+    ).status,
+    200,
+  );
+  portal = request.agent(app);
+  assert.equal((await signin(portal, "Student-password-123!")).status, 200);
+  assert.equal((await policy(student)).status, 200);
+  assert.equal(
+    (await parentAgent.get(parentBase(student) + "/report-cards/" + card.id))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await portal.get("/api/student/report-cards/" + card.id)).body.code,
+    "FEE_CLEARANCE_REQUIRED",
+  );
+  for (const [agent, base] of [
+    [parentAgent, parentBase(student)],
+    [portal, "/api/student"],
+  ]) {
+    const list = await agent.get(base + "/report-cards"),
+      recent = await agent.get(base + "/dashboard");
+    assert.equal(list.body.records[0].clearance.allowed, false);
+    assert.equal(list.body.records[0].grade, undefined);
+    assert.equal(list.body.records[0].averageHundredths, undefined);
+    assert.equal(recent.body.recent[0].grade, undefined);
+    assert.equal(recent.body.recent[0].averageHundredths, undefined);
+    assert.equal((await agent.get(base + "/attendance")).status, 200);
+    assert.equal((await agent.get(base + "/fees")).status, 200);
+    assert.equal(
+      (await agent.get(base + "/fees/receipts/" + payment.id)).status,
+      200,
+    );
+  }
+  assert.equal(
+    (await parentAgent.get(parentBase(peer) + "/report-cards/" + peerCard.id))
+      .status,
+    200,
+  );
+  await Invoice.create({
+    ...invoice.toObject(),
+    _id: new mongoose.Types.ObjectId(),
+    studentId: peer._id,
+    reference: "INV-SIBLING",
+    paidMinor: 0,
+    balanceMinor: invoice.billedMinor,
+  });
+  assert.equal((await policy(peer)).status, 200);
+  otherTerm = await AcademicTerm.create({
+    schoolId: school._id,
+    sessionId: session._id,
+    name: "Second Term",
+    startDate: "2027-01-05",
+    endDate: "2027-04-01",
+  });
+  const secondExam = await Examination.create({
+    schoolId: school._id,
+    name: "Second result",
+    sessionId: session._id,
+    termId: otherTerm._id,
+    classId: schoolClass._id,
+    status: "published",
+    publicationNumber: 1,
+  });
+  const secondCard = await ReportCard.create({
+    schoolId: school._id,
+    studentId: student._id,
+    examinationId: secondExam._id,
+    publication: 1,
+    snapshot: { ...card.snapshot, examinationName: "Second result" },
+    publishedBy: admin._id,
+  });
+  assert.equal(
+    (
+      await parentAgent.get(
+        parentBase(student) + "/report-cards/" + secondCard.id,
+      )
+    ).status,
+    200,
+  );
+  assert.equal((await policy(student, true, false, otherTerm)).status, 200);
+  assert.equal(
+    (
+      await parentAgent.get(
+        parentBase(student) + "/report-cards/" + secondCard.id,
+      )
+    ).status,
+    403,
+  );
+  const state = await adminAgent.get(
+    `/api/school/students/${student.id}/fee-clearance/${otherTerm.id}`,
+  );
+  assert.equal(state.body.clearance.status, "awaiting_invoice");
+});
+
+test("real payments unlock only the paid child's term and reversals relock both portals", async () => {
+  const partial = await write(
+    adminAgent,
+    "post",
+    "/api/school/finance/payments",
+    {
+      invoiceId: invoice.id,
+      amount: "20.00",
+      methodId: "cash",
+      paidOn: "2026-09-15",
+      requestKey: "parent-clearance-partial",
+    },
+  );
+  assert.equal(partial.status, 201, JSON.stringify(partial.body));
+  assert.equal(
+    (await parentAgent.get(parentBase(student) + "/report-cards/" + card.id))
+      .status,
+    403,
+  );
+  const paid = await write(adminAgent, "post", "/api/school/finance/payments", {
+    invoiceId: invoice.id,
+    amount: "50.01",
+    methodId: "cash",
+    paidOn: "2026-09-16",
+    requestKey: "parent-clearance-final",
+  });
+  assert.equal(paid.status, 201, JSON.stringify(paid.body));
+  settledPayment = paid.body.record;
+  assert.equal(
+    (await parentAgent.get(parentBase(peer) + "/report-cards/" + peerCard.id))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await parentAgent.get(parentBase(student) + "/report-cards/" + card.id))
+      .status,
+    200,
+  );
+  assert.equal(
+    (await portal.get("/api/student/report-cards/" + card.id)).status,
+    200,
+  );
+  const results = await parentAgent.get(parentBase(student) + "/report-cards");
+  assert.equal(
+    results.body.records.find((c) => c._id === card.id).clearance.status,
+    "cleared",
+  );
+  assert.equal(
+    results.body.records.find((c) => c.examinationName === "Second result")
+      .clearance.allowed,
+    false,
+  );
+  assert.equal(
+    (
+      await write(
+        adminAgent,
+        "post",
+        `/api/school/finance/payments/${settledPayment._id}/reverse`,
+        { reason: "Returned payment relocks results" },
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (await parentAgent.get(parentBase(student) + "/report-cards/" + card.id))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await portal.get("/api/student/report-cards/" + card.id)).status,
+    403,
+  );
+  assert.equal(
+    (
+      await parentAgent.get(
+        parentBase(student) + "/fees/receipts/" + settledPayment._id,
+      )
+    ).status,
+    404,
+  );
+});
+
+test("exemptions and revocations are audited and cannot spill into another child, term or school", async () => {
+  assert.equal((await policy(student, true, true)).status, 200);
+  assert.equal(
+    (await parentAgent.get(parentBase(student) + "/report-cards/" + card.id))
+      .status,
+    200,
+  );
+  assert.equal(
+    (await portal.get("/api/student/report-cards/" + card.id)).status,
+    200,
+  );
+  const other = await adminAgent.get(
+    `/api/school/students/${student.id}/fee-clearance/${otherTerm.id}`,
+  );
+  assert.equal(other.body.clearance.allowed, false);
+  assert.equal((await policy(foreign, true, true)).status, 404);
+  assert.equal(
+    (
+      await write(
+        adminAgent,
+        "put",
+        `/api/school/students/${student.id}/fee-clearance/${term.id}`,
+        { enabled: true, exempt: true, reason: "" },
+      )
+    ).status,
+    400,
+  );
+  const audit = await ParentPortalAudit.findOne({
+    studentId: student._id,
+    termId: term._id,
+    "details.after.exempt": true,
+  });
+  assert(audit);
+  assert.equal(String(audit.actorId), admin.id);
+  assert(audit.reason);
+  assert.equal((await policy(student, true, false)).status, 200);
+  assert.equal(
+    (await parentAgent.get(parentBase(student) + "/report-cards/" + card.id))
+      .status,
+    403,
+  );
+  assert.equal((await policy(student, false, false)).status, 200);
+  assert.equal(
+    (await portal.get("/api/student/report-cards/" + card.id)).status,
+    200,
+  );
+});
+
+test("unpublished and superseded parent cards remain inaccessible regardless of exemption", async () => {
+  for (const status of ["draft", "submitted", "approved", "reopened"]) {
+    await Examination.collection.updateOne(
+      { _id: exam._id },
+      { $set: { status } },
+    );
+    assert.equal(
+      (await parentAgent.get(parentBase(student) + "/report-cards/" + card.id))
+        .status,
+      404,
+    );
+    const list = await parentAgent.get(parentBase(student) + "/report-cards");
+    assert(!list.body.records.some((c) => c._id === card.id));
+  }
+  await Examination.updateOne(
+    { _id: exam._id },
+    { $set: { status: "published", publicationNumber: 2 } },
+  );
+  assert.equal(
+    (await parentAgent.get(parentBase(student) + "/report-cards/" + card.id))
+      .status,
+    404,
+  );
+  await Examination.updateOne(
+    { _id: exam._id },
+    { $set: { publicationNumber: 1 } },
+  );
+});
+
+test("revoking and removing child links blocks direct URLs immediately and relinking requires fresh verification", async () => {
+  assert.equal((await verify(student, false)).status, 200);
+  assert.equal(
+    (await parentAgent.get(parentBase(student) + "/profile")).status,
+    404,
+  );
+  assert.equal(
+    (await parentAgent.get(parentBase(peer) + "/profile")).status,
+    200,
+  );
+  assert.equal((await verify(student)).status, 200);
+  assert.equal(
+    (
+      await write(
+        adminAgent,
+        "delete",
+        `/api/school/guardians/${guardian.id}/students/${student.id}`,
+        {},
+      )
+    ).status,
+    204,
+  );
+  assert.equal(
+    (await parentAgent.get(parentBase(student) + "/report-cards/" + card.id))
+      .status,
+    404,
+  );
+  assert.equal(
+    (
+      await write(
+        adminAgent,
+        "post",
+        `/api/school/guardians/${guardian.id}/students/${student.id}`,
+        { relationship: "guardian" },
+      )
+    ).status,
+    201,
+  );
+  assert.equal(
+    (await parentAgent.get(parentBase(student) + "/profile")).status,
+    404,
+  );
+  assert.equal((await verify(student)).status, 200);
+  await Student.updateOne(
+    { _id: student._id },
+    { $set: { status: "inactive" } },
+  );
+  assert.equal(
+    (await parentAgent.get(parentBase(student) + "/profile")).status,
+    404,
+  );
+  await Student.updateOne({ _id: student._id }, { $set: { status: "active" } });
+});
+
+test("parent reset/status, guardian status and school suspension enforce revocation and login restrictions", async () => {
+  const old = request.agent(app);
+  assert.equal((await parentSignin(old)).status, 200);
+  assert.equal(
+    (await manageParent({ action: "deactivate", reason: "Disable account" }))
+      .status,
+    200,
+  );
+  assert.equal((await old.get("/api/parent/children")).status, 401);
+  assert.equal(
+    (await manageParent({ action: "activate", reason: "Reactivate account" }))
+      .status,
+    200,
+  );
+  assert.equal((await old.get("/api/parent/children")).status, 401);
+  assert.equal((await parentSignin()).status, 200);
+  const reset = await manageParent({
+    action: "reset",
+    reason: "Identity checked for reset",
+  });
+  assert.equal(reset.status, 200);
+  assert.equal((await parentAgent.get("/api/parent/children")).status, 401);
+  assert.equal(
+    (await parentSignin(parentAgent, reset.body.temporaryPassword)).status,
+    200,
+  );
+  assert.equal(
+    (await change(parentAgent, reset.body.temporaryPassword, parentPassword))
+      .status,
+    200,
+  );
+  for (const status of ["inactive", "active"])
+    assert.equal(
+      (
+        await write(
+          adminAgent,
+          "patch",
+          `/api/school/guardians/${guardian.id}/status`,
+          { status },
+        )
+      ).status,
+      200,
+    );
+  assert.equal((await parentAgent.get("/api/parent/children")).status, 401);
+  assert.equal((await parentSignin()).status, 200);
+  await School.updateOne(
+    { _id: school._id },
+    { $set: { status: "suspended" } },
+  );
+  assert.equal((await parentAgent.get("/api/parent/children")).status, 403);
+  assert.equal((await parentSignin()).status, 403);
+  await School.updateOne({ _id: school._id }, { $set: { status: "active" } });
+});
+
+test("parent login rejects role injection, wrong school, and repeated credential attempts", async () => {
+  const fresh = request.agent(createApp(config));
+  assert.equal(
+    (
+      await write(fresh, "post", "/api/auth/parent-login", {
+        email: "parent@portal.test",
+        password: parentPassword,
+        schoolId: foreignSchool.id,
+      })
+    ).status,
+    401,
+  );
+  for (let i = 0; i < 9; i++)
+    assert.equal(
+      (
+        await write(fresh, "post", "/api/auth/parent-login", {
+          email: "parent@portal.test",
+          password: parentPassword,
+          role: "school_admin",
+        })
+      ).status,
+      400,
+    );
+  assert.equal((await parentSignin(fresh)).status, 429);
+});
+
+if (process.env.PARENT_PORTAL_BROWSER === "1")
+  test(
+    "mobile parent selection, locked URLs, payment unlocking and report PDF work in a real browser",
+    { timeout: 90000 },
+    async () => {
+      const { verifyParentPortalUI } =
+        await import("../../scripts/verify-parent-portal-ui.js");
+      await FeeClearance.updateOne(
+        { schoolId: school._id, studentId: student._id, termId: term._id },
+        { enabled: true, exempt: false },
+      );
+      await FeeClearance.updateOne(
+        { schoolId: school._id, studentId: peer._id, termId: term._id },
+        { enabled: false, exempt: false },
+      );
+      const result = await verifyParentPortalUI({
+        config,
+        email: "parent@portal.test",
+        password: parentPassword,
+        student,
+        peer,
+        card,
+        peerCard,
+        unlock: async () => {
+          const current = await Invoice.findById(invoice._id);
+          const paid = await write(
+            adminAgent,
+            "post",
+            "/api/school/finance/payments",
+            {
+              invoiceId: invoice.id,
+              amount: (current.balanceMinor / 100).toFixed(2),
+              methodId: "cash",
+              paidOn: "2026-09-17",
+              requestKey: "parent-browser-final-payment",
+            },
+          );
+          assert.equal(paid.status, 201, JSON.stringify(paid.body));
+        },
+      });
+      assert.equal(result.checks, 9);
+      console.log(`Parent browser evidence: ${result.evidence}`);
+    },
+  );

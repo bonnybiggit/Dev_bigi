@@ -11,6 +11,10 @@ import { teacherAccountRoutes } from "./teacherAccounts.js";
 import { teacherAssignmentRoutes } from "./teacherAssignments.js";
 import { admissionsRoutes } from "./admissions.js";
 import { studentAccountRoutes } from "./studentAccounts.js";
+import { parentAccountRoutes } from "./parentAccounts.js";
+import { timetableRoutes } from "./timetable.js";
+import { announcementRoutes } from "./announcements.js";
+import { managementReportRoutes } from "./managementReports.js";
 import { StudentPortalAudit } from "../models/StudentPortalAudit.js";
 import { mutateConfiguration } from "../services/schoolConfiguration.js";
 import {
@@ -41,9 +45,27 @@ export function schoolWorkspaceRoutes(config) {
       User.countDocuments({ ...filter, isActive: false }),
       User.countDocuments({ ...filter, mustChangePassword: true }),
     ]);
-    const { id, name, city, country, schoolType, status } = req.school;
+    const {
+      id,
+      name,
+      city,
+      country,
+      schoolType,
+      status,
+      schoolCode,
+      backupOwnerId,
+    } = req.school;
     res.json({
-      school: { id, name, city, country, schoolType, status },
+      school: {
+        id,
+        name,
+        city,
+        country,
+        schoolType,
+        status,
+        schoolCode,
+        backupOwnerId,
+      },
       stats: {
         totalAdministrators,
         activeAdministrators,
@@ -95,6 +117,10 @@ export function schoolWorkspaceRoutes(config) {
     res.json({ enabled });
   });
   router.use("/students", studentAccountRoutes());
+  router.use(parentAccountRoutes());
+  router.use("/timetable", timetableRoutes({ admin: true }));
+  router.use("/announcements", announcementRoutes({ manager: true }));
+  router.use("/reports", managementReportRoutes());
   router.use("/staff", staffRoutes());
   router.use("/students", studentRoutes());
   router.use("/guardians", guardianRoutes());

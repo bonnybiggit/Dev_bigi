@@ -8,6 +8,9 @@ import {
   requirePasswordChanged,
 } from "../middleware/auth.js";
 import { administratorRoutes } from "./administrators.js";
+import bcrypt from "bcrypt";
+import mongoose from "mongoose";
+import { fail } from "../services/schoolConfiguration.js";
 const text = (max) => z.string().trim().min(2).max(max);
 const registration = z
   .object({
@@ -31,6 +34,70 @@ export function schoolRoutes(config) {
     requirePasswordChanged,
   );
   router.use("/:id/administrators", administratorRoutes());
+  router.put("/:id/backup-owner", async (req, res) => {
+    const id = z
+      .string()
+      .regex(/^[a-f\d]{24}$/i)
+      .parse(req.params.id);
+    const input = z
+      .object({
+        ownerId: z.string().regex(/^[a-f\d]{24}$/i),
+        currentPassword: z.string().min(1).max(72),
+      })
+      .strict()
+      .parse(req.body);
+    const current = await User.findById(req.user._id).select("+passwordHash");
+    if (
+      !current ||
+      !(await bcrypt.compare(input.currentPassword, current.passwordHash))
+    )
+      return res
+        .status(403)
+        .json({ message: "Current password is incorrect." });
+    const session = await mongoose.startSession();
+    let school;
+    try {
+      await session.withTransaction(async () => {
+        const owner = await User.findOne({
+          _id: input.ownerId,
+          schoolId: id,
+          role: "school_admin",
+          isActive: true,
+          mustChangePassword: false,
+        }).session(session);
+        if (!owner)
+          fail(
+            400,
+            "Owner must be an active administrator of this school with a completed password.",
+          );
+        school = await School.findByIdAndUpdate(
+          id,
+          {
+            $set: { backupOwnerId: owner._id },
+            $inc: { configurationRevision: 1 },
+          },
+          { new: true, session },
+        );
+        if (!school) return;
+        await mongoose.connection.db
+          .collection("_tenantBackupAudit")
+          .insertOne(
+            {
+              schoolId: school._id,
+              actorId: req.user._id,
+              action: "backup_owner_assigned",
+              ownerId: owner._id,
+              createdAt: new Date(),
+            },
+            { session },
+          );
+      });
+    } finally {
+      await session.endSession();
+    }
+    if (!school) return res.status(404).json({ message: "School not found." });
+    res.json({ school });
+  });
   router.get("/stats", async (_req, res) => {
     const [totalSchools, activeSchools, suspendedSchools, totalUsers] =
       await Promise.all([

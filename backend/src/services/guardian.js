@@ -1,6 +1,7 @@
 import { Guardian } from "../models/Guardian.js";
 import { StudentGuardian } from "../models/StudentGuardian.js";
 import { Student } from "../models/Student.js";
+import { ParentPortalAudit } from "../models/ParentPortal.js";
 import { ownedStudent } from "./student.js";
 import { mutateConfiguration, fail } from "./schoolConfiguration.js";
 export const guardianListFields = "_id fullName email primaryPhone status";
@@ -73,12 +74,28 @@ export function changeRelationship({
         "Restore the archived student before adding or editing a relationship.",
       );
     if (existing) {
+      if (existing.portalVerified) {
+        await ParentPortalAudit.create(
+          [
+            {
+              schoolId,
+              guardianId,
+              studentId,
+              actorId: userId,
+              action: "link_revoked",
+              reason:
+                "Guardian relationship changed; verification required again",
+            },
+          ],
+          { session },
+        );
+      }
       Object.assign(
         existing,
         operation === "remove"
           ? { isActive: false, removedAt: new Date() }
           : { relationship, isActive: true, removedAt: null },
-        { updatedBy: userId },
+        { updatedBy: userId, portalVerified: false },
       );
       return existing.save({ session });
     }

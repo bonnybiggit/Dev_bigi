@@ -8,6 +8,7 @@ import { studentLabels } from "../lib/students";
 import GuardianForm from "../components/GuardianForm";
 import GuardianStatusAction from "../components/GuardianStatusAction";
 import GuardianRelationships from "../components/GuardianRelationships";
+import ParentPortalAccount from "../components/ParentPortalAccount";
 import { StatusBadge } from "../components/SchoolTable";
 export default function GuardianProfile() {
   const { id } = useParams();
@@ -100,6 +101,7 @@ export default function GuardianProfile() {
                 />
               </div>
             </section>
+            <ParentPortalAccount key={id + record.status} guardian={record} />
             <GuardianRelationships
               key={id}
               guardianId={id}

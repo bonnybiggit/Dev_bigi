@@ -11,6 +11,19 @@ const env = {
   FRONTEND_ORIGIN: "http://localhost:5173",
 };
 
+test("tenant backup controls survive configuration parsing and reject invalid switches", () => {
+  assert.equal(readConfig(env).TENANT_BACKUPS_ENABLED, true);
+  const config = readConfig({
+    ...env,
+    TENANT_BACKUPS_ENABLED: "false",
+    TENANT_BACKUP_DIRECTORY: "C:/school-archives",
+  });
+  assert.equal(config.TENANT_BACKUPS_ENABLED, false);
+  assert.equal(config.TENANT_BACKUP_DIRECTORY, "C:/school-archives");
+  assert.throws(() => readConfig({ ...env, TENANT_BACKUPS_ENABLED: "yes" }));
+  assert.throws(() => readConfig({ ...env, TENANT_BACKUP_DIRECTORY: "" }));
+});
+
 test("DNS_SERVERS accepts trimmed comma-separated IPv4 and IPv6 addresses", () => {
   assert.deepEqual(
     readConfig({

@@ -17,12 +17,14 @@ function findMongod(preferred) {
     "MongoDB",
     "Server",
   );
-  if (fs.existsSync(base))
+  if (!preferred && fs.existsSync(base))
     for (const version of fs
       .readdirSync(base)
       .sort((a, b) => b.localeCompare(a, undefined, { numeric: true })))
       candidates.push(path.join(base, version, "bin", "mongod.exe"));
-  for (const item of (process.env.PATH || "").split(path.delimiter))
+  for (const item of preferred
+    ? []
+    : (process.env.PATH || "").split(path.delimiter))
     if (item) candidates.push(path.join(item, "mongod.exe"));
   for (const file of candidates) {
     if (
@@ -43,7 +45,7 @@ function findMongod(preferred) {
       };
   }
   throw new Error(
-    "MongoDB Server 7+ is required. Install the official Community Server and its Windows runtime, or choose an existing mongod.exe. No download, service or firewall change has been made.",
+    "MongoDB Server 7+ is required. Use automatic prerequisite setup for a new server, or choose the original mongod.exe for an existing installation. Existing data was retained.",
   );
 }
 const portOpen = () =>

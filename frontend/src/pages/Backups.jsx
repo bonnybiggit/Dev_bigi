@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../lib/api";
+import { Link } from "react-router-dom";
 
 export default function Backups() {
   const [data, setData] = useState(null),
@@ -79,6 +80,7 @@ export default function Backups() {
           <div className="eyebrow">LOCAL INSTALLATION</div>
           <h1>Backup & Recovery</h1>
           <p>Full encrypted database backups. Super Admin access only.</p>
+          <p><Link to="/school-recovery">Recover an individual school archive on an empty replacement installation</Link></p>
         </div>
       </div>
       {error && (

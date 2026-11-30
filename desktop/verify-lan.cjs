@@ -229,7 +229,27 @@ function browser(origin, ca) {
 }
 (async () => {
   fs.mkdirSync(run, { recursive: true });
-  const installed = resume
+  const reuseInstall = resume && process.argv.includes("--reuse-install");
+  if (reuseInstall) {
+    const archive = path.join(install, "resources", "app.asar");
+    // Only reuse a synthetic install whose launcher matches the current source.
+    for (const file of [
+      "main.cjs",
+      "runtime.cjs",
+      "mongo.cjs",
+      "network.cjs",
+      "tls.cjs",
+      "preload.cjs",
+      "boot.html",
+      "boot.js",
+    ])
+      assert.deepEqual(
+        require("@electron/asar").extractFile(archive, "desktop/" + file),
+        fs.readFileSync(path.join(__dirname, file)),
+        "Retained installation differs: " + file,
+      );
+  }
+  const installed = reuseInstall
     ? { status: 0 }
     : spawnSync(
         path.join(root, "release", "setup.exe"),
@@ -239,6 +259,9 @@ function browser(origin, ca) {
   assert.equal(installed.status, 0);
   const main = new Desktop(mainData, 9340);
   await main.launch(true);
+  // A retained fixture may refer to yesterday's DHCP address. Reconfigure it
+  // through the installed app, preserving its accounts and database.
+  if (resume) await main.configure({ mode: "server", serverUrl: "" });
   for (let i = 0; i < 120; i++) {
     try {
       if ((await main.evaluate("location.protocol")) === "http:") break;
@@ -271,7 +294,7 @@ function browser(origin, ca) {
       },
       201,
     );
-  await main.configure({ mode: "server", serverUrl });
+  if (!resume) await main.configure({ mode: "server", serverUrl: "" });
   let lan;
   for (let i = 0; i < 120; i++) {
     try {
@@ -283,7 +306,38 @@ function browser(origin, ca) {
     await pause(500);
   }
   assert(lan, "Main Server did not publish its TLS identity");
-  const cert = new X509Certificate(fs.readFileSync(lan.certificate));
+  assert.equal(
+    lan.serverUrl,
+    serverUrl,
+    "Detected server must use this LAN interface",
+  );
+  await main.call("Page.navigate", { url: bootURL });
+  for (let i = 0; i < 60; i++) {
+    try {
+      if (
+        await main.evaluate(
+          `document.getElementById('root-fingerprint')?.value === ${JSON.stringify(lan.rootFingerprint)}`,
+        )
+      )
+        break;
+    } catch {
+      /* wait for connection settings */
+    }
+    await pause(250);
+  }
+  assert.equal(
+    await main.evaluate(
+      "document.getElementById('export-root')?.textContent.trim() || ''",
+    ),
+    "Export public root certificate",
+  );
+  assert.equal(
+    await main.evaluate("document.getElementById('root-fingerprint')?.value"),
+    lan.rootFingerprint,
+  );
+  const cert = new X509Certificate(fs.readFileSync(lan.rootCertificate));
+  assert(cert.ca, "Browser trust must use the installation root CA");
+  assert.equal(cert.fingerprint256.replaceAll(":", ""), lan.rootFingerprint);
   const a = browser(serverUrl, cert.toString()),
     b = browser(serverUrl, cert.toString());
   assert.equal((await a.request("/")).status, 200);
@@ -343,7 +397,33 @@ function browser(origin, ca) {
     fingerprint: lan.fingerprint,
   });
   await client.waitOrigin(serverUrl);
+  // Exercise a browser's idle TLS preconnect as well as HTTP keep-alive sockets.
+  const preconnect = require("node:tls").connect({
+    host: ip,
+    port: 5443,
+    ca: cert.toString(),
+  });
+  await new Promise((resolve, reject) => {
+    preconnect.once("secureConnect", resolve);
+    preconnect.once("error", reject);
+  });
   await main.stop();
+  preconnect.destroy();
+  await assert.rejects(a.request("/api/health"));
+  const dbSocket = require("node:net").connect({
+    host: "127.0.0.1",
+    port: 27028,
+  });
+  await new Promise((resolve, reject) => {
+    dbSocket.once("error", resolve);
+    dbSocket.once("connect", () => {
+      dbSocket.destroy();
+      reject(new Error("Desktop MongoDB still listens after shutdown"));
+    });
+  });
+  checks.push(
+    "graceful shutdown closes HTTPS, idle TLS preconnects and desktop MongoDB",
+  );
   await pause(7000);
   assert(
     (await client.evaluate("document.body.innerText")).includes(
@@ -379,6 +459,8 @@ function browser(origin, ca) {
     serverUrl,
     fingerprint: lan.fingerprint,
     certificate: lan.certificate,
+    rootCertificate: lan.rootCertificate,
+    rootFingerprint: lan.rootFingerprint,
     email,
     password,
     syntheticOnly: true,

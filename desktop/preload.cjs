@@ -6,8 +6,11 @@ contextBridge.exposeInMainWorld(
     status: () => ipcRenderer.invoke("preview:status"),
     retry: () => ipcRenderer.invoke("preview:retry"),
     chooseMongo: () => ipcRenderer.invoke("preview:choose-mongo"),
+    configureFirewall: () => ipcRenderer.invoke("preview:firewall"),
+    removeFirewall: () => ipcRenderer.invoke("preview:firewall", true),
     configure: (connection) =>
       ipcRenderer.invoke("preview:configure", connection),
+    exportRoot: () => ipcRenderer.invoke("preview:export-root"),
     activateRecovery: (database, password) =>
       ipcRenderer.invoke("preview:activate-recovery", { database, password }),
     onStatus: (callback) => {

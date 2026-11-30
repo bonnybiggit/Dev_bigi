@@ -12,13 +12,39 @@ function privateAddress(host) {
     (a === 192 && b === 168)
   );
 }
+function detectedServerUrl(interfaces = os.networkInterfaces()) {
+  const addresses = [
+    ...new Set(
+      Object.values(interfaces)
+        .flat()
+        .filter(
+          (n) =>
+            n &&
+            !n.internal &&
+            n.family === "IPv4" &&
+            privateAddress(n.address),
+        )
+        .map((n) => n.address),
+    ),
+  ];
+  if (addresses.length !== 1)
+    throw new Error(
+      addresses.length
+        ? "Several private LAN addresses are available. Enter this PC's intended HTTPS address with port 5443."
+        : "No private LAN IPv4 address is available. Connect this PC to the LAN and retry.",
+    );
+  return `https://${addresses[0]}:5443`;
+}
 function connectionInput(value) {
   if (!value || !["standalone", "server", "client"].includes(value.mode))
     throw new Error("Choose Standalone, Main Server or LAN Client.");
   if (value.mode === "standalone") return { mode: "standalone" };
+  const address =
+    String(value.serverUrl || "").trim() ||
+    (value.mode === "server" ? detectedServerUrl() : "");
   let url;
   try {
-    url = new URL(value.serverUrl);
+    url = new URL(address);
   } catch {
     throw new Error(
       "Enter an HTTPS server address, for example https://192.168.1.10:5443.",
@@ -131,6 +157,7 @@ async function probeClient(connection) {
   });
 }
 module.exports = {
+  detectedServerUrl,
   privateAddress,
   connectionInput,
   validateAddress,

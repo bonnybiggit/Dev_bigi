@@ -6,6 +6,11 @@ import {
   requirePasswordChanged,
 } from "../middleware/auth.js";
 import { Student } from "../models/Student.js";
+import { StudentGuardian } from "../models/StudentGuardian.js";
+import { feeClearance } from "../services/feeClearance.js";
+import { timetableRoutes } from "./timetable.js";
+import { homeworkRoutes } from "./homework.js";
+import { announcementRoutes } from "./announcements.js";
 import { SchoolClass } from "../models/SchoolClass.js";
 import { Subject } from "../models/Subject.js";
 import { TeacherAssignment } from "../models/TeacherAssignment.js";
@@ -52,12 +57,27 @@ async function publishedExams(req, input) {
 }
 async function publishedCards(req, input) {
   const exams = await publishedExams(req, input);
-  return ReportCard.find({
+  const cards = await ReportCard.find({
     ...own(req),
     $or: exams
       .map((e) => ({ examinationId: e._id, publication: e.publicationNumber }))
       .concat([{ _id: null }]),
   }).sort({ createdAt: -1, _id: -1 });
+  return Promise.all(
+    cards.map(async (card) => {
+      const exam = await Examination.findOne({
+        _id: card.examinationId,
+        schoolId: req.user.schoolId,
+      });
+      card.clearance = await feeClearance(
+        req.user.schoolId,
+        req.student._id,
+        exam.sessionId,
+        exam.termId,
+      );
+      return card;
+    }),
+  );
 }
 function safeCard(card) {
   const snapshot = { ...card.snapshot };
@@ -70,13 +90,33 @@ function safeCard(card) {
     snapshot,
   };
 }
-export function studentPortalRoutes(config) {
-  const router = Router();
+export function studentPortalRoutes(config, { parent = false } = {}) {
+  const router = Router({ mergeParams: true });
   router.use(
     authenticate(config),
-    requireRole("student"),
+    requireRole(parent ? "parent" : "student"),
     requirePasswordChanged,
   );
+  if (parent)
+    router.use(async (req, _res, next) => {
+      const studentId = objectId.parse(req.params.studentId),
+        schoolId = req.user.schoolId;
+      const linked = await StudentGuardian.exists({
+        schoolId,
+        guardianId: req.guardian._id,
+        studentId,
+        isActive: true,
+        portalVerified: true,
+      });
+      req.student =
+        linked &&
+        (await Student.findOne({ _id: studentId, schoolId, status: "active" }));
+      if (!req.student) fail(404, "Child not found.");
+      next();
+    });
+  router.use("/timetable", timetableRoutes());
+  router.use("/homework", homeworkRoutes({ parent }));
+  router.use("/announcements", announcementRoutes());
   router.get("/dashboard", async (req, res) => {
     z.object({}).strict().parse(req.query);
     const cards = await publishedCards(req, {});
@@ -108,7 +148,7 @@ export function studentPortalRoutes(config) {
           })
         : 0;
     let fees;
-    if (req.school.studentFinanceEnabled) {
+    if (parent || req.school.studentFinanceEnabled) {
       const invoices = await Invoice.find(own(req)).select("balanceMinor");
       fees = {
         balanceMinor: invoices.reduce((sum, i) => sum + i.balanceMinor, 0),
@@ -121,8 +161,13 @@ export function studentPortalRoutes(config) {
       recent: cards.slice(0, 5).map((c) => ({
         _id: c._id,
         name: c.snapshot.examinationName,
-        grade: c.snapshot.overallGrade,
-        averageHundredths: c.snapshot.overallAverageHundredths,
+        clearance: c.clearance,
+        ...(c.clearance.allowed
+          ? {
+              grade: c.snapshot.overallGrade,
+              averageHundredths: c.snapshot.overallAverageHundredths,
+            }
+          : {}),
         createdAt: c.createdAt,
       })),
       ...(fees ? { fees } : {}),
@@ -147,7 +192,7 @@ export function studentPortalRoutes(config) {
       schoolClass,
       sessions,
       terms,
-      financeEnabled: req.school.studentFinanceEnabled === true,
+      financeEnabled: parent || req.school.studentFinanceEnabled === true,
     });
   });
   router.get("/subjects", async (req, res) => {
@@ -284,8 +329,13 @@ export function studentPortalRoutes(config) {
           examinationName: c.snapshot.examinationName,
           sessionName: c.snapshot.sessionName,
           termName: c.snapshot.termName,
-          averageHundredths: c.snapshot.overallAverageHundredths,
-          grade: c.snapshot.overallGrade,
+          clearance: c.clearance,
+          ...(c.clearance.allowed
+            ? {
+                averageHundredths: c.snapshot.overallAverageHundredths,
+                grade: c.snapshot.overallGrade,
+              }
+            : {}),
           createdAt: c.createdAt,
         })),
       total: cards.length,
@@ -309,6 +359,22 @@ export function studentPortalRoutes(config) {
       }))
     )
       fail(404, "Published report card not found.");
+    const exam = await Examination.findOne({
+      _id: card.examinationId,
+      schoolId: req.user.schoolId,
+    });
+    const clearance = await feeClearance(
+      req.user.schoolId,
+      req.student._id,
+      exam.sessionId,
+      exam.termId,
+    );
+    if (!clearance.allowed)
+      fail(
+        403,
+        "Fee clearance is required for this child's term before viewing or printing results.",
+        "FEE_CLEARANCE_REQUIRED",
+      );
     res.json({
       card: safeCard(card),
       publications: [
@@ -319,7 +385,7 @@ export function studentPortalRoutes(config) {
     });
   });
   router.use("/fees", (req, _res, next) => {
-    if (!req.school.studentFinanceEnabled)
+    if (!parent && !req.school.studentFinanceEnabled)
       fail(403, "Your school has not enabled student fee visibility.");
     next();
   });

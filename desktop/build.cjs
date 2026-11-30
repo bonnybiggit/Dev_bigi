@@ -41,6 +41,11 @@ function inspect(folder, prefix = "") {
 try {
   if (process.platform !== "win32")
     throw new Error("Build this Windows preview on Windows.");
+  const disk = fs.statfsSync(root);
+  if (disk.bavail * disk.bsize < 1.5 * 1024 ** 3)
+    throw new Error(
+      "At least 1.5 GiB free is required before rebuilding. Existing installer and data were retained.",
+    );
   if (
     !fs.existsSync(
       path.join(root, "node_modules", "electron", "dist", "electron.exe"),
@@ -86,6 +91,7 @@ try {
     "main.cjs",
     "runtime.cjs",
     "mongo.cjs",
+    "setup.cjs",
     "network.cjs",
     "tls.cjs",
     "preload.cjs",

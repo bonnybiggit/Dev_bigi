@@ -15,6 +15,12 @@ const { randomBytes } = require("node:crypto");
 const http = require("node:http");
 const { findMongod } = require("./mongo.cjs");
 const {
+  ensureMongo,
+  configureFirewall,
+  removeFirewall,
+  assertEngineReplacement,
+} = require("./setup.cjs");
+const {
   connectionInput,
   validateAddress,
   certificateMatches,
@@ -62,6 +68,7 @@ let window,
   starting = false,
   quitting = false,
   restarting = false;
+let setupBusy = false;
 let clientRetry,
   loadingClient = false,
   lanInfo;
@@ -154,6 +161,9 @@ function childEnvironment() {
     "ProgramFiles",
     "ProgramFiles(x86)",
     "NUMBER_OF_PROCESSORS",
+    "CLOUD_SYNC_MODE",
+    "CLOUD_SYNC_URL",
+    "CLOUD_SYNC_PEERS",
   ])
     if (process.env[key]) env[key] = process.env[key];
   return env;
@@ -202,8 +212,14 @@ async function start() {
         Buffer.from(settings.securityProtected, "base64"),
       ),
     );
-    const mongo = findMongod(settings.mongod);
+    const mongo = await ensureMongo(settings, root, { progress: broadcast });
+    assertEngineReplacement(
+      settings,
+      mongo,
+      fs.existsSync(path.join(root, "mongodb", "data")),
+    );
     settings.mongod = mongo.path;
+    settings.mongoVersion = mongo.version;
     saveSettings(settings);
     token = randomBytes(32).toString("hex");
     broadcast("Starting local MongoDB and the school workspace...");
@@ -381,6 +397,33 @@ if (!app.requestSingleInstanceLock()) {
         ]),
       );
       const ses = session.defaultSession;
+      ipcMain.handle("preview:export-root", async (event) => {
+        sender(event);
+        if (
+          event.senderFrame.url !== bootURL ||
+          settings?.connection.mode !== "server" ||
+          !lanInfo?.rootCertificate
+        )
+          throw new Error(
+            "Root export is available only in Main Server connection settings.",
+          );
+        const result = await dialog.showSaveDialog(window, {
+          title: "Export public LAN root certificate",
+          defaultPath: "School-LAN-Root.cer",
+          filters: [{ name: "Public root certificate", extensions: ["cer"] }],
+        });
+        if (result.canceled) return null;
+        const destination = path.resolve(result.filePath);
+        if (destination.toLowerCase().startsWith(root.toLowerCase() + path.sep))
+          throw new Error(
+            "Choose an export location outside the persistent school data folder.",
+          );
+        return require("./tls.cjs").exportRootCertificate(
+          lanInfo.rootCertificate,
+          destination,
+          lanInfo.rootFingerprint,
+        );
+      });
       ses.setCertificateVerifyProc((request, callback) => {
         const connection = settings?.connection;
         if (
@@ -477,30 +520,67 @@ if (!app.requestSingleInstanceLock()) {
         sender(event);
         return state;
       });
+      ipcMain.handle("preview:firewall", async (event, remove) => {
+        sender(event);
+        if (
+          event.senderFrame.url !== bootURL ||
+          starting ||
+          restarting ||
+          setupBusy
+        )
+          throw new Error(
+            "Open local Connection settings after startup to configure the firewall.",
+          );
+        setupBusy = true;
+        try {
+          return await (remove === true
+            ? removeFirewall(root, process.execPath)
+            : configureFirewall(readSettings(), root, process.execPath));
+        } finally {
+          setupBusy = false;
+        }
+      });
       ipcMain.handle("preview:configure", async (event, value) => {
         sender(event);
+        if (starting || restarting || setupBusy)
+          throw new Error("Wait for the current setup operation to finish.");
         if (event.senderFrame.url !== bootURL)
           throw new Error(
             "Open Connection settings locally to change this PC's mode.",
           );
         const connection = connectionInput(value);
-        await validateAddress(connection);
-        clearTimeout(clientRetry);
-        restarting = true;
-        await stopChild();
-        settings = readSettings();
-        settings.connection = connection;
-        saveSettings(settings);
-        origin = "";
-        token = "";
-        lanInfo = undefined;
-        restarting = false;
-        // Do not await navigation: the boot renderer is replaced by the workspace.
-        start();
-        return true;
+        setupBusy = true;
+        try {
+          await validateAddress(connection);
+          clearTimeout(clientRetry);
+          restarting = true;
+          await stopChild();
+          settings = readSettings();
+          settings.connection = connection;
+          saveSettings(settings);
+          origin = "";
+          token = "";
+          lanInfo = undefined;
+          restarting = false;
+          // Do not await navigation: the boot renderer is replaced by the workspace.
+          start();
+          return true;
+        } finally {
+          setupBusy = false;
+          restarting = false;
+        }
       });
       ipcMain.handle("preview:retry", async (event) => {
         sender(event);
+        if (
+          event.senderFrame.url !== bootURL ||
+          starting ||
+          restarting ||
+          setupBusy
+        )
+          throw new Error(
+            "Wait for setup, then retry from local Connection settings.",
+          );
         if (child) {
           restarting = true;
           await stopChild();
@@ -512,21 +592,35 @@ if (!app.requestSingleInstanceLock()) {
         sender(event);
         if (
           event.senderFrame.url !== bootURL ||
+          starting ||
+          restarting ||
+          setupBusy ||
           settings?.connection.mode === "client"
         )
           throw new Error(
             "MongoDB selection is available only on the local server.",
           );
-        const result = await dialog.showOpenDialog(window, {
-          properties: ["openFile"],
-          filters: [{ name: "MongoDB Server", extensions: ["exe"] }],
-        });
-        if (!result.canceled) {
-          const found = findMongod(result.filePaths[0]);
-          settings = readSettings();
-          settings.mongod = found.path;
-          saveSettings(settings);
-          await start();
+        setupBusy = true;
+        try {
+          const result = await dialog.showOpenDialog(window, {
+            properties: ["openFile"],
+            filters: [{ name: "MongoDB Server", extensions: ["exe"] }],
+          });
+          if (!result.canceled) {
+            const found = findMongod(result.filePaths[0]);
+            settings = readSettings();
+            assertEngineReplacement(
+              settings,
+              found,
+              fs.existsSync(path.join(root, "mongodb", "data")),
+            );
+            settings.mongod = found.path;
+            settings.mongoVersion = found.version;
+            saveSettings(settings);
+            await start();
+          }
+        } finally {
+          setupBusy = false;
         }
       });
       ipcMain.handle("preview:activate-recovery", async (event, value) => {

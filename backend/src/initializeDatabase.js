@@ -1,7 +1,21 @@
 import { initializeSchoolConfiguration } from "./services/schoolConfiguration.js";
+import { initializeSchoolCodes } from "./models/School.js";
 import { Staff } from "./models/Staff.js";
 import { Student } from "./models/Student.js";
 import { User } from "./models/User.js";
+import { ParentPortalAudit, FeeClearance } from "./models/ParentPortal.js";
+import { TimetableEntry, TimetableAudit } from "./models/Timetable.js";
+import {
+  Announcement,
+  AnnouncementRead,
+  AnnouncementAudit,
+} from "./models/Announcement.js";
+import {
+  HomeworkAssignment,
+  HomeworkSubmission,
+  HomeworkAttachment,
+  HomeworkAudit,
+} from "./models/Homework.js";
 import { StudentPortalAudit } from "./models/StudentPortalAudit.js";
 import { TeacherAssignment } from "./models/TeacherAssignment.js";
 import { TeacherAudit } from "./models/TeacherAudit.js";
@@ -21,6 +35,20 @@ import {
   ReportCard,
 } from "./models/Result.js";
 export async function initializeDatabase() {
+  await initializeSchoolCodes();
+  await Promise.all([
+    Announcement.init(),
+    AnnouncementRead.init(),
+    AnnouncementAudit.init(),
+  ]);
+  await Promise.all([
+    HomeworkAssignment.init(),
+    HomeworkSubmission.init(),
+    HomeworkAttachment.init(),
+    HomeworkAudit.init(),
+  ]);
+  await Promise.all([TimetableEntry.init(), TimetableAudit.init()]);
+  await Promise.all([ParentPortalAudit.init(), FeeClearance.init()]);
   await initializeSchoolConfiguration();
   await Staff.init();
   await Student.init();

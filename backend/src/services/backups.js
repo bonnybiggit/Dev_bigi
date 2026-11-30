@@ -316,6 +316,8 @@ export class BackupService {
       const job = await this.job(id);
       await this.checkFile(job);
       const manifest = await inspectArchive(this.file(id), passphrase);
+      if (manifest.scope === "school-v1")
+        fail(400, "Use school archive recovery for this tenant-only backup.");
       if (!equalIds(expectedSchoolIds, sortedIds(manifest.schools)))
         fail(409, "Entered school IDs do not match the verified backup.");
       const existing = await this.db

@@ -54,12 +54,23 @@ const safeName = (name) =>
   name.length < 200 &&
   !name.includes("\0") &&
   !name.startsWith("system.");
-export async function exportArchive(db, client, file, password, metadata) {
+export async function exportArchive(
+  db,
+  client,
+  file,
+  password,
+  metadata,
+  selection = null,
+) {
   passwordCheck(password);
   const collections = (
     await db.listCollections({}, { nameOnly: false }).toArray()
   )
-    .filter((c) => !c.name.startsWith("system."))
+    .filter(
+      (c) =>
+        !c.name.startsWith("system.") &&
+        (!selection || selection.names.includes(c.name)),
+    )
     .sort((a, b) => a.name.localeCompare(b.name));
   if (
     collections.some(
@@ -101,9 +112,13 @@ export async function exportArchive(db, client, file, password, metadata) {
     session.startTransaction({ readConcern: { level: "snapshot" } });
     let completed = false;
     try {
+      if (selection) await selection.prepare(db, session, manifest);
       const schools = await db
         .collection("schools")
-        .find({}, { session, projection: { _id: 1, name: 1 } })
+        .find(selection ? selection.filter("schools") : {}, {
+          session,
+          projection: { _id: 1, name: 1 },
+        })
         .sort({ _id: 1 })
         .toArray();
       manifest.schools = schools.map((s) => ({
@@ -120,9 +135,13 @@ export async function exportArchive(db, client, file, password, metadata) {
         let count = 0;
         const cursor = db
           .collection(descriptor.name)
-          .find({}, { session, raw: true })
+          .find(selection ? selection.filter(descriptor.name) : {}, {
+            session,
+            raw: true,
+          })
           .sort({ _id: 1 });
-        for await (const data of cursor) {
+        for await (let data of cursor) {
+          if (selection) data = selection.transform(descriptor.name, data);
           if (!Buffer.isBuffer(data))
             throw new Error("Driver did not supply lossless BSON records.");
           hash.update(data);

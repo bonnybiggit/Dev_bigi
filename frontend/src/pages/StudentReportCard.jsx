@@ -5,8 +5,8 @@ import { api } from "../lib/api";
 import { configurationError } from "../lib/academicConfiguration";
 import { markText } from "../lib/examinations";
 import SchoolIdentity from "../components/SchoolIdentity";
-export default function StudentReportCard({ portal = false }) {
-  const { id, studentId, cardId } = useParams();
+export default function StudentReportCard({ portal = false, parent = false }) {
+  const { id, studentId, cardId, childId } = useParams();
   const [publication, setPublication] = useState(""),
     [data, setData] = useState(null),
     [error, setError] = useState("");
@@ -16,7 +16,9 @@ export default function StudentReportCard({ portal = false }) {
     try {
       const { data } = await api.get(
         portal
-          ? `/student/report-cards/${cardId}`
+          ? parent
+            ? `/parent/children/${childId}/report-cards/${cardId}`
+            : `/student/report-cards/${cardId}`
           : `/school/examinations/${id}/report-cards/${studentId}`,
         { params: !portal && publication ? { publication } : {} },
       );
@@ -24,7 +26,7 @@ export default function StudentReportCard({ portal = false }) {
     } catch (e) {
       setError(configurationError(e));
     }
-  }, [id, studentId, publication, portal, cardId]);
+  }, [id, studentId, publication, portal, cardId, parent, childId]);
   useEffect(() => {
     load();
   }, [load]);
@@ -39,7 +41,11 @@ export default function StudentReportCard({ portal = false }) {
             <Link
               className="text-link"
               to={
-                portal ? "/student/report-cards" : `/school/examinations/${id}`
+                portal
+                  ? parent
+                    ? `/parent/children/${childId}/report-cards`
+                    : "/student/report-cards"
+                  : `/school/examinations/${id}`
               }
             >
               {portal ? "Return to my report cards" : "Return to examination"}

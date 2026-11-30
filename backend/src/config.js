@@ -1,8 +1,9 @@
 import "dotenv/config";
 import { isIP } from "node:net";
 import { z } from "zod";
+import { readCloudConfig } from "./services/cloudProtocol.js";
 export function readConfig(env = process.env) {
-  return z
+  const base = z
     .object({
       NODE_ENV: z
         .enum(["development", "production", "test"])
@@ -13,6 +14,11 @@ export function readConfig(env = process.env) {
         .enum(["true", "false"])
         .default("false")
         .transform((value) => value === "true"),
+      TENANT_BACKUPS_ENABLED: z
+        .enum(["true", "false"])
+        .default("true")
+        .transform((value) => value === "true"),
+      TENANT_BACKUP_DIRECTORY: z.string().min(1).optional(),
       DNS_SERVERS: z
         .string()
         .default("")
@@ -47,4 +53,13 @@ export function readConfig(env = process.env) {
         });
     })
     .parse(env);
+  const cloud = readCloudConfig(env);
+  if (
+    cloud.CLOUD_SYNC_MODE === "receiver" &&
+    (base.BACKUPS_ENABLED || !base.FRONTEND_ORIGIN.startsWith("https://"))
+  )
+    throw new Error(
+      "Cloud receivers require an HTTPS frontend and cannot enable local backup/recovery.",
+    );
+  return { ...base, ...cloud };
 }

@@ -3,7 +3,9 @@ import { User } from "../models/User.js";
 import { School } from "../models/School.js";
 import { Staff } from "../models/Staff.js";
 import { Student } from "../models/Student.js";
+import { Guardian } from "../models/Guardian.js";
 import { teacherAccess } from "../services/teacherAccess.js";
+import { assertReplicaFresh } from "../services/cloudSync.js";
 export const authenticate = (config) => async (req, res, next) => {
   try {
     const claims = jwt.verify(
@@ -14,13 +16,35 @@ export const authenticate = (config) => async (req, res, next) => {
     const user = await User.findById(claims.sub).select("+sessionVersion");
     if (!user?.isActive || (claims.version ?? 0) !== user.sessionVersion)
       return res.status(401).json({ message: "Please sign in again." });
+    if (
+      config.CLOUD_SYNC_MODE === "receiver" &&
+      !["parent", "student"].includes(user.role)
+    )
+      return res
+        .status(403)
+        .json({
+          message: "Remote access is restricted to parents and students.",
+        });
     if (user.role !== "super_admin") {
       const school = await School.findById(user.schoolId);
       if (!school || school.status !== "active")
         return res.status(403).json({ message: "School access is suspended." });
       req.school = school;
+      const syncedAt = await assertReplicaFresh(config, user.schoolId);
+      if (syncedAt) res.set("X-School-Synced-At", syncedAt.toISOString());
     }
     req.user = user;
+    if (user.role === "parent") {
+      req.guardian = await Guardian.findOne({
+        _id: user.guardianId,
+        schoolId: user.schoolId,
+        status: "active",
+      });
+      if (!req.guardian)
+        return res
+          .status(403)
+          .json({ message: "Parent portal access is unavailable." });
+    }
     if (user.role === "student") {
       req.student = await Student.findOne({
         _id: user.studentId,
@@ -69,6 +93,7 @@ export const publicUser = (user) => ({
   isActive: user.isActive,
   mustChangePassword: user.mustChangePassword,
   staffId: user.staffId,
+  guardianId: user.guardianId,
   ...(user.role === "student" ? { studentId: user.studentId } : {}),
 });
 export const requireRoles =

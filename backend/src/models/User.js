@@ -15,7 +15,7 @@ const userSchema = new mongoose.Schema(
     sessionVersion: { type: Number, default: 0, select: false },
     role: {
       type: String,
-      enum: ["super_admin", "school_admin", "teacher", "student"],
+      enum: ["super_admin", "school_admin", "teacher", "student", "parent"],
       required: true,
     },
     schoolId: {
@@ -34,10 +34,19 @@ const userSchema = new mongoose.Schema(
       ref: "Staff",
       default: null,
     },
+    guardianId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Guardian",
+      default: null,
+    },
   },
   { timestamps: true },
 );
 userSchema.index({ schoolId: 1, role: 1 });
+userSchema.index(
+  { schoolId: 1, guardianId: 1 },
+  { unique: true, partialFilterExpression: { role: "parent" } },
+);
 userSchema.index(
   { schoolId: 1, studentId: 1 },
   { unique: true, partialFilterExpression: { role: "student" } },
@@ -48,7 +57,7 @@ userSchema.index(
 );
 userSchema.pre("validate", function () {
   if (
-    ["school_admin", "teacher", "student"].includes(this.role) &&
+    ["school_admin", "teacher", "student", "parent"].includes(this.role) &&
     !this.schoolId
   )
     this.invalidate("schoolId", "School administrators require a schoolId");
@@ -62,5 +71,9 @@ userSchema.pre("validate", function () {
     this.invalidate("studentId", "Students require a linked student record");
   if (this.role !== "student" && this.studentId)
     this.invalidate("studentId", "Only students may carry studentId");
+  if (this.role === "parent" && !this.guardianId)
+    this.invalidate("guardianId", "Parents require a linked guardian");
+  if (this.role !== "parent" && this.guardianId)
+    this.invalidate("guardianId", "Only parents may carry guardianId");
 });
 export const User = mongoose.model("User", userSchema);

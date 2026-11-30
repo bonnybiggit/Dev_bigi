@@ -32,7 +32,7 @@ test(
       randomBytes(32).toString("hex"),
     );
     const ca = new X509Certificate(
-      await fs.readFile(tls.certificate),
+      await fs.readFile(tls.rootCertificate),
     ).toString();
     const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
     let server, agentA, agentB, origin;

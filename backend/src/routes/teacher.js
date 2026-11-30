@@ -29,6 +29,9 @@ import { Result } from "../models/Result.js";
 import { attendanceRoutes } from "./attendance.js";
 import { fail, mutateConfiguration } from "../services/schoolConfiguration.js";
 import { objectId } from "../validation/academic.js";
+import { timetableRoutes } from "./timetable.js";
+import { homeworkRoutes } from "./homework.js";
+import { announcementRoutes } from "./announcements.js";
 const studentFields =
   "firstName middleName lastName admissionNumber classId arm sessionId status";
 export function teacherRoutes(config) {
@@ -38,6 +41,9 @@ export function teacherRoutes(config) {
     requireRole("teacher"),
     requirePasswordChanged,
   );
+  router.use("/timetable", timetableRoutes({ teacher: true }));
+  router.use("/homework", homeworkRoutes({ teacher: true }));
+  router.use("/announcements", announcementRoutes({ manager: true }));
   router.get("/context", async (req, res) => {
     if (req.teacherAccess) return res.json(await explicitTeacherContext(req));
     const schoolId = req.user.schoolId;

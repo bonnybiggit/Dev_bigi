@@ -52,6 +52,13 @@
         Your school's records and encrypted backups stay in your persistent
         Windows profile, outside the installation folder.
       </p>
+      <p>
+        New Standalone and Main Server installations detect MongoDB
+        automatically and install missing server binaries through Windows
+        Package Manager. This needs internet and may request Windows
+        administrator approval. Existing database engines are retained. LAN
+        Clients need neither MongoDB nor an inbound firewall rule.
+      </p>
       <div id="actions" hidden>
         <button id="retry">Retry startup</button
         ><button id="choose">Choose mongod.exe</button>
@@ -69,6 +76,10 @@
           </select>
         </label>
         <p id="address-row">
+          <span
+            >Main Server: leave blank to detect this PC's LAN address (port
+            5443). LAN Client: enter the Main Server address.</span
+          ><br />
           <label
             >HTTPS server address<br /><input
               id="server-url"
@@ -90,17 +101,41 @@
           starts no local database or backend. Changing mode retains all
           existing local records.
         </p>
-        <button type="submit">Save and connect</button>
+        <button type="submit">Set up and connect</button>
       </form>
+      <section id="firewall-section" hidden>
+        <h2>Secure LAN access</h2>
+        <p>
+          Use a trusted Windows Private network. Configure only this
+          application's HTTPS port for devices on the local subnet. Windows will
+          request administrator approval. No Public-network or MongoDB rule is
+          added.
+        </p>
+        <button id="configure-firewall" type="button">
+          Configure Private LAN firewall
+        </button>
+        <p id="firewall-status" role="status"></p>
+      </section>
+      <button id="remove-firewall" type="button">
+        Remove this installation's LAN firewall rules
+      </button>
+      <p id="remove-firewall-status" role="status"></p>
       <section id="lan-info" hidden>
         <h2>Main Server identity</h2>
         <p id="lan-url"></p>
-        <p>Share this SHA-256 fingerprint through a trusted channel:</p>
+        <p>Desktop client: server certificate SHA-256 fingerprint:</p>
         <textarea id="lan-fingerprint" readonly rows="3" cols="56"></textarea>
         <p id="lan-certificate"></p>
+        <p>Phone/browser: root CA SHA-256 fingerprint:</p>
+        <textarea id="root-fingerprint" readonly rows="3" cols="56"></textarea>
+        <button id="export-root" type="button">
+          Export public root certificate
+        </button>
+        <p id="root-export" role="status"></p>
         <p>
-          Browser users must trust the public .cer certificate on their device
-          after verifying its fingerprint. Never share the .pfx, keyfile or
+          Browser users must trust the exported root .cer on their device after
+          verifying the root fingerprint. Desktop clients use the separate
+          server fingerprint above. Never share the .pfx, keyfile or
           installation settings. Allow only the HTTPS application port through
           the Private-profile firewall; never allow MongoDB port 27028.
         </p>

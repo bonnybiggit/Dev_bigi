@@ -13,6 +13,7 @@ import { StatusBadge } from "../components/SchoolTable";
 import StudentForm from "../components/StudentForm";
 import StudentStatusActions from "../components/StudentStatusActions";
 import StudentPortalAccount from "../components/StudentPortalAccount";
+import FeeClearanceSettings from "../components/FeeClearanceSettings";
 import MedicalInformation from "../components/MedicalInformation";
 import GuardianRelationships from "../components/GuardianRelationships";
 export default function StudentProfile() {
@@ -149,7 +150,10 @@ export default function StudentProfile() {
         <MedicalInformation key={id + "medical"} studentId={id} />
       )}
       {!error && record && (
-        <StudentPortalAccount key={id + record.status} student={record} />
+        <>
+          <StudentPortalAccount key={id + record.status} student={record} />
+          <FeeClearanceSettings key={`clearance-${id}`} student={record} />
+        </>
       )}
       {!error && record && (
         <GuardianRelationships key={id} studentId={id} status={record.status} />

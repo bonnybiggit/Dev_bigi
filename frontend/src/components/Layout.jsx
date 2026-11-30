@@ -20,6 +20,7 @@ import {
   FileBarChart,
 } from "lucide-react";
 import Brand from "./Brand";
+import NoticeNotifications from "./NoticeNotifications";
 import { useAuth } from "../context/AuthContext";
 import { errorMessage } from "../lib/api";
 export default function Layout() {
@@ -32,96 +33,125 @@ export default function Layout() {
   const [busy, setBusy] = useState(false);
   const location = useLocation();
   const studentWorkspace = user.role === "student";
+  const parentWorkspace = user.role === "parent";
   const teacherWorkspace = user.role === "teacher";
-  const schoolWorkspace = ["school_admin", "teacher", "student"].includes(
-    user.role,
-  );
-  const workspaceBase = studentWorkspace
-    ? "/student"
-    : teacherWorkspace
-      ? "/teacher"
-      : "/school";
-  const schoolLinks = studentWorkspace
-    ? [
-        ["dashboard", "Overview"],
-        ["profile", "My Profile"],
-        ["subjects", "My Subjects"],
-        ["attendance", "My Attendance"],
-        ["results", "Examinations & Results"],
-        ["report-cards", "Report Cards"],
-        ["fees", "School Fees"],
-        ["timetable", "Timetable"],
-        ["assignments", "Assignments & Homework"],
-        ["announcements", "Announcements"],
-        ["settings", "Settings"],
-      ].map(([path, label]) => ({ path: "/" + path, label, icon: BookOpen }))
-    : teacherWorkspace
+  const schoolWorkspace = [
+    "school_admin",
+    "teacher",
+    "student",
+    "parent",
+  ].includes(user.role);
+  const workspaceBase = parentWorkspace
+    ? "/parent"
+    : studentWorkspace
+      ? "/student"
+      : teacherWorkspace
+        ? "/teacher"
+        : "/school";
+  const schoolLinks = parentWorkspace
+    ? [{ path: "", label: "My children", icon: Users }]
+    : studentWorkspace
       ? [
-          { path: "", label: "Overview", icon: LayoutDashboard },
-          ...[
-            ["classes", "My Classes"],
-            ["subjects", "My Subjects"],
-            ["students", "My Students"],
-            ["attendance", "Attendance"],
-            ["examinations", "Examinations & Results"],
-            ["timetable", "Timetable"],
-            ["assignments", "Assignments & Homework"],
-            ["announcements", "Announcements"],
-            ["profile", "My Profile"],
-            ["settings", "Settings"],
-          ].map(([path, label]) => ({
-            path: "/" + path,
-            label,
-            icon: BookOpen,
-          })),
-        ]
-      : [
-          { path: "", label: "Overview", icon: LayoutDashboard },
-          { path: "/profile", label: "School Profile", icon: Settings },
-          { path: "/sessions", label: "Academic Sessions", icon: CalendarDays },
-          { path: "/terms", label: "Terms", icon: CalendarRange },
-          { path: "/subjects", label: "Subjects", icon: Library },
-          { path: "/students", label: "Students & Admissions", icon: Users },
-          {
-            path: "/applications",
-            label: "Admission Applications",
-            icon: ClipboardCheck,
-          },
-          { path: "/forms", label: "Forms & Documents", icon: BookOpen },
-          {
-            path: "/guardians",
-            label: "Parents & Guardians",
-            icon: ContactRound,
-          },
-          { path: "/staff", label: "Teachers & Staff", icon: GraduationCap },
-          {
-            path: "/teacher-assignments",
-            label: "Teacher Assignments",
-            icon: BookOpen,
-          },
-          { path: "/classes", label: "Classes", icon: BookOpen },
-          {
-            path: "/attendance/student",
-            label: "Student Attendance",
-            icon: ClipboardCheck,
-          },
-          {
-            path: "/attendance/staff",
-            label: "Staff Attendance",
-            icon: ClipboardCheck,
-          },
-          {
-            path: "/attendance/reports",
-            label: "Attendance Reports",
-            icon: FileBarChart,
-          },
-          { path: "/finance", label: "Fees & Finance", icon: Wallet },
-          {
-            path: "/examinations",
-            label: "Examinations & Results",
-            icon: GraduationCap,
-          },
-        ];
+          ["dashboard", "Overview"],
+          ["profile", "My Profile"],
+          ["subjects", "My Subjects"],
+          ["attendance", "My Attendance"],
+          ["results", "Examinations & Results"],
+          ["report-cards", "Report Cards"],
+          ["fees", "School Fees"],
+          ["timetable", "Timetable"],
+          ["assignments", "Assignments & Homework"],
+          ["announcements", "Announcements"],
+          ["settings", "Settings"],
+        ].map(([path, label]) => ({ path: "/" + path, label, icon: BookOpen }))
+      : teacherWorkspace
+        ? [
+            { path: "", label: "Overview", icon: LayoutDashboard },
+            ...[
+              ["classes", "My Classes"],
+              ["subjects", "My Subjects"],
+              ["students", "My Students"],
+              ["attendance", "Attendance"],
+              ["examinations", "Examinations & Results"],
+              ["timetable", "Timetable"],
+              ["assignments", "Assignments & Homework"],
+              ["announcements", "Announcements"],
+              ["profile", "My Profile"],
+              ["settings", "Settings"],
+            ].map(([path, label]) => ({
+              path: "/" + path,
+              label,
+              icon: BookOpen,
+            })),
+          ]
+        : [
+            { path: "", label: "Overview", icon: LayoutDashboard },
+            { path: "/profile", label: "School Profile", icon: Settings },
+            { path: "/backups", label: "School Backups", icon: ShieldCheck },
+            {
+              path: "/cloud-sync",
+              label: "Optional Cloud Access",
+              icon: ShieldCheck,
+            },
+            { path: "/timetable", label: "Timetable", icon: CalendarDays },
+            {
+              path: "/announcements",
+              label: "Announcements & Notices",
+              icon: BookOpen,
+            },
+            {
+              path: "/sessions",
+              label: "Academic Sessions",
+              icon: CalendarDays,
+            },
+            { path: "/terms", label: "Terms", icon: CalendarRange },
+            { path: "/subjects", label: "Subjects", icon: Library },
+            { path: "/students", label: "Students & Admissions", icon: Users },
+            {
+              path: "/applications",
+              label: "Admission Applications",
+              icon: ClipboardCheck,
+            },
+            { path: "/forms", label: "Forms & Documents", icon: BookOpen },
+            {
+              path: "/guardians",
+              label: "Parents & Guardians",
+              icon: ContactRound,
+            },
+            { path: "/staff", label: "Teachers & Staff", icon: GraduationCap },
+            {
+              path: "/teacher-assignments",
+              label: "Teacher Assignments",
+              icon: BookOpen,
+            },
+            { path: "/classes", label: "Classes", icon: BookOpen },
+            {
+              path: "/attendance/student",
+              label: "Student Attendance",
+              icon: ClipboardCheck,
+            },
+            {
+              path: "/attendance/staff",
+              label: "Staff Attendance",
+              icon: ClipboardCheck,
+            },
+            {
+              path: "/attendance/reports",
+              label: "Attendance Reports",
+              icon: FileBarChart,
+            },
+            {
+              path: "/reports",
+              label: "Reports & Analytics",
+              icon: FileBarChart,
+            },
+            { path: "/finance", label: "Fees & Finance", icon: Wallet },
+            {
+              path: "/examinations",
+              label: "Examinations & Results",
+              icon: GraduationCap,
+            },
+          ];
   async function signOut() {
     setBusy(true);
     try {
@@ -151,13 +181,15 @@ export default function Layout() {
           <X />
         </button>
         <div className="workspace-label">
-          {studentWorkspace
-            ? "STUDENT PORTAL"
-            : teacherWorkspace
-              ? "TEACHER WORKSPACE"
-              : schoolWorkspace
-                ? "SCHOOL WORKSPACE"
-                : "PLATFORM WORKSPACE"}
+          {parentWorkspace
+            ? "PARENT PORTAL"
+            : studentWorkspace
+              ? "STUDENT PORTAL"
+              : teacherWorkspace
+                ? "TEACHER WORKSPACE"
+                : schoolWorkspace
+                  ? "SCHOOL WORKSPACE"
+                  : "PLATFORM WORKSPACE"}
         </div>
         <nav aria-label="Main navigation">
           {schoolWorkspace ? (
@@ -202,15 +234,21 @@ export default function Layout() {
           <div className="access-card">
             <ShieldCheck size={22} />
             <strong>
-              {studentWorkspace
-                ? "Student access"
-                : teacherWorkspace
-                  ? "Teaching staff access"
-                  : schoolWorkspace
-                    ? "School Administrator"
-                    : "Super Admin access"}
+              {parentWorkspace
+                ? "Parent / guardian access"
+                : studentWorkspace
+                  ? "Student access"
+                  : teacherWorkspace
+                    ? "Teaching staff access"
+                    : schoolWorkspace
+                      ? "School Administrator"
+                      : "Super Admin access"}
             </strong>
-            <p>Your central workspace for school operations.</p>
+            <p>
+              {parentWorkspace
+                ? "Your verified children's school records."
+                : "Your central workspace for school operations."}
+            </p>
           </div>
           <button className="logout" onClick={signOut} disabled={busy}>
             <LogOut size={18} />
@@ -237,42 +275,48 @@ export default function Layout() {
             <span>Workspace</span>
             <span className="slash">/</span>
             <strong>
-              {studentWorkspace || teacherWorkspace
-                ? schoolLinks.find(
-                    (link) =>
-                      `${workspaceBase}${link.path}` === location.pathname,
-                  )?.label ||
-                  (studentWorkspace ? "Student portal" : "Teacher workspace")
-                : schoolWorkspace
+              {parentWorkspace
+                ? "Parent portal"
+                : studentWorkspace || teacherWorkspace
                   ? schoolLinks.find(
                       (link) =>
-                        `/school${link.path}` === location.pathname ||
-                        ([
-                          "/students",
-                          "/guardians",
-                          "/finance",
-                          "/examinations",
-                        ].includes(link.path) &&
-                          location.pathname.startsWith(`/school${link.path}/`)),
-                    )?.label || "Overview"
-                  : location.pathname === "/schools"
-                    ? "Schools"
-                    : location.pathname === "/backups"
-                      ? "Backup & Recovery"
-                      : "Overview"}
+                        `${workspaceBase}${link.path}` === location.pathname,
+                    )?.label ||
+                    (studentWorkspace ? "Student portal" : "Teacher workspace")
+                  : schoolWorkspace
+                    ? schoolLinks.find(
+                        (link) =>
+                          `/school${link.path}` === location.pathname ||
+                          ([
+                            "/students",
+                            "/guardians",
+                            "/finance",
+                            "/examinations",
+                          ].includes(link.path) &&
+                            location.pathname.startsWith(
+                              `/school${link.path}/`,
+                            )),
+                      )?.label || "Overview"
+                    : location.pathname === "/schools"
+                      ? "Schools"
+                      : location.pathname === "/backups"
+                        ? "Backup & Recovery"
+                        : "Overview"}
             </strong>
           </div>
           <div className="account">
             <div className="account-text">
               <strong>{user.name}</strong>
               <span>
-                {studentWorkspace
-                  ? "Student"
-                  : teacherWorkspace
-                    ? "Teacher"
-                    : schoolWorkspace
-                      ? "School Administrator"
-                      : "Super Administrator"}
+                {parentWorkspace
+                  ? "Parent / guardian"
+                  : studentWorkspace
+                    ? "Student"
+                    : teacherWorkspace
+                      ? "Teacher"
+                      : schoolWorkspace
+                        ? "School Administrator"
+                        : "Super Administrator"}
               </span>
             </div>
             <span className="avatar">
@@ -281,6 +325,16 @@ export default function Layout() {
           </div>
         </header>
         <main>
+          {["/school", "/teacher", "/student/dashboard"].includes(
+            location.pathname.replace(/\/$/, ""),
+          ) &&
+            schoolWorkspace &&
+            !parentWorkspace && (
+              <NoticeNotifications
+                base={`/${user.role === "school_admin" ? "school" : user.role}/announcements`}
+                to={`${workspaceBase}/announcements`}
+              />
+            )}
           <Outlet />
         </main>
         <footer className="main-footer">

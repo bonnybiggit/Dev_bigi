@@ -11,22 +11,42 @@ import { ConfigurationError } from "./services/schoolConfiguration.js";
 import { examinationRoutes } from "./routes/examinations.js";
 import { teacherRoutes } from "./routes/teacher.js";
 import { studentPortalRoutes } from "./routes/studentPortal.js";
+import { parentPortalRoutes } from "./routes/parentPortal.js";
 import { brandingRoutes } from "./routes/branding.js";
 import { backupRoutes, buildBackupService } from "./routes/backups.js";
 import { desktopRoutes } from "./routes/desktop.js";
+import { tenantBackupRoutes } from "./routes/tenantBackups.js";
+import { TenantBackupService } from "./services/tenantBackups.js";
+import { CloudSyncService } from "./services/cloudSync.js";
+import { cloudSyncRoutes } from "./routes/cloudSync.js";
 export function createApp(
   config,
-  { backups = buildBackupService(config) } = {},
+  {
+    backups = buildBackupService(config),
+    tenantBackups = new TenantBackupService(config),
+    cloudSync = new CloudSyncService(config),
+  } = {},
 ) {
   const app = express();
   app.disable("x-powered-by");
   app.locals.backups = backups;
+  app.locals.cloudSync = cloudSync;
   app.use(
     helmet(),
     cors({ origin: config.FRONTEND_ORIGIN, credentials: true }),
     (req, res, next) =>
       express.json({
-        limit: req.path === "/api/school/profile/logo" ? "360kb" : "64kb",
+        limit:
+          config.CLOUD_SYNC_MODE === "receiver" &&
+          req.path === "/api/cloud-sync/receive"
+            ? "12mb"
+            : req.path === "/api/school/profile/logo"
+              ? "360kb"
+              : /^\/api\/(teacher|student)\/homework(?:\/[a-f\d]{24}(?:\/submission)?)?$/i.test(
+                    req.path,
+                  )
+                ? "1100kb"
+                : "64kb",
       })(req, res, next),
     cookieParser(),
   );
@@ -34,11 +54,32 @@ export function createApp(
     res.set("Cache-Control", "no-store");
     if (
       !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
+      !(
+        config.CLOUD_SYNC_MODE === "receiver" &&
+        req.path === "/cloud-sync/receive"
+      ) &&
       req.get("origin") !== config.FRONTEND_ORIGIN
     )
       return res.status(403).json({ message: "Untrusted request origin." });
     next();
   });
+  if (config.CLOUD_SYNC_MODE === "receiver")
+    app.use("/api", (req, res, next) => {
+      const auth = /^\/auth\/(parent-login|student-login|me|logout)$/.test(
+        req.path,
+      );
+      const read =
+        ["GET", "HEAD", "OPTIONS"].includes(req.method) &&
+        /^\/(student(?:\/|$)|parent(?:\/|$)|branding\/|cloud-sync\/info$|health$)/.test(
+          req.path,
+        );
+      if (auth || read || req.path === "/cloud-sync/receive") return next();
+      res.status(403).json({
+        message:
+          "Remote portal is read-only. Use the school LAN for changes, submissions and password setup.",
+        code: "CLOUD_READ_ONLY",
+      });
+    });
   app.get("/api/health", (_req, res) => {
     const connected = mongoose.connection.readyState === 1;
     res.status(connected ? 200 : 503).json({
@@ -47,11 +88,14 @@ export function createApp(
     });
   });
   app.use("/api/auth", authRoutes(config));
+  app.use("/api/cloud-sync", cloudSyncRoutes(config, cloudSync));
   app.use("/api/desktop", desktopRoutes(config));
   app.use("/api/backups", backupRoutes(config, backups));
-  app.use("/api/branding", brandingRoutes());
+  app.use("/api/school-backups", tenantBackupRoutes(config, tenantBackups));
+  app.use("/api/branding", brandingRoutes(config));
   app.use("/api/teacher", teacherRoutes(config));
   app.use("/api/student", studentPortalRoutes(config));
+  app.use("/api/parent", parentPortalRoutes(config));
   app.use("/api/schools", schoolRoutes(config));
   app.use("/api/school/examinations", examinationRoutes(config));
   app.use("/api/school", schoolWorkspaceRoutes(config));

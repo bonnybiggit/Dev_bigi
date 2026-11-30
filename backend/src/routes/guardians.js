@@ -2,6 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import { Guardian } from "../models/Guardian.js";
 import { StudentGuardian } from "../models/StudentGuardian.js";
+import { User } from "../models/User.js";
+import { ParentPortalAudit } from "../models/ParentPortal.js";
 import { objectId, statusInput } from "../validation/academic.js";
 import {
   guardianInput,
@@ -80,17 +82,15 @@ export function guardianRoutes() {
     });
   });
   router.post("/", async (req, res) =>
-    res
-      .status(201)
-      .json({
-        record: guardianDetails(
-          await saveGuardian({
-            schoolId: req.user.schoolId,
-            userId: req.user._id,
-            input: guardianInput.parse(req.body),
-          }),
-        ),
-      }),
+    res.status(201).json({
+      record: guardianDetails(
+        await saveGuardian({
+          schoolId: req.user.schoolId,
+          userId: req.user._id,
+          input: guardianInput.parse(req.body),
+        }),
+      ),
+    }),
   );
   router.get("/:id", async (req, res) =>
     res.json({
@@ -120,6 +120,24 @@ export function guardianRoutes() {
         const record = await ownedGuardian(req.user.schoolId, id, session);
         record.status = status;
         record.updatedBy = req.user._id;
+        await User.updateMany(
+          { schoolId: req.user.schoolId, guardianId: id, role: "parent" },
+          { $inc: { sessionVersion: 1 } },
+          { session },
+        );
+        await ParentPortalAudit.create(
+          [
+            {
+              schoolId: req.user.schoolId,
+              guardianId: id,
+              actorId: req.user._id,
+              action: "guardian_status_changed",
+              reason: "Guardian status changed by administrator",
+              details: { status },
+            },
+          ],
+          { session },
+        );
         return record.save({ session });
       },
     );
@@ -127,13 +145,10 @@ export function guardianRoutes() {
   });
   router.delete("/:id", async (req, res) => {
     await ownedGuardian(req.user.schoolId, objectId.parse(req.params.id));
-    res
-      .status(405)
-      .set("Allow", "GET, PUT, PATCH")
-      .json({
-        message:
-          "Permanent deletion is disabled. Deactivate the guardian to retain records and relationships.",
-      });
+    res.status(405).set("Allow", "GET, PUT, PATCH").json({
+      message:
+        "Permanent deletion is disabled. Deactivate the guardian to retain records and relationships.",
+    });
   });
   router.get("/:id/students", async (req, res) =>
     res.json({

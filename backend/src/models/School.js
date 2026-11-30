@@ -1,6 +1,26 @@
 import mongoose from "mongoose";
+import { randomUUID } from "node:crypto";
+export const newSchoolCode = () => `SCH-${randomUUID().toUpperCase()}`;
 const schoolSchema = new mongoose.Schema(
   {
+    schoolCode: {
+      type: String,
+      required: true,
+      immutable: true,
+      default: newSchoolCode,
+      match:
+        /^SCH-[A-F0-9]{8}-[A-F0-9]{4}-4[A-F0-9]{3}-[89AB][A-F0-9]{3}-[A-F0-9]{12}$/,
+    },
+    backupOwnerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    archiveExternalActorIds: {
+      type: [String],
+      default: undefined,
+      select: false,
+    },
     studentFinanceEnabled: { type: Boolean, default: false },
     documentPrefix: { type: String, default: "SCH", maxlength: 12 },
     admissionPrivacyNotice: { type: String, default: "", maxlength: 2000 },
@@ -42,4 +62,34 @@ schoolSchema.index(
   { name: 1, city: 1, country: 1 },
   { unique: true, collation: { locale: "en", strength: 2 } },
 );
+schoolSchema.index(
+  { schoolCode: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { schoolCode: { $type: "string" } },
+  },
+);
 export const School = mongoose.model("School", schoolSchema);
+// Add codes without changing existing IDs or any school records. CAS makes
+// concurrent startup migration idempotent. Invalid existing codes fail closed.
+export async function initializeSchoolCodes() {
+  for await (const school of School.collection.find(
+    { schoolCode: { $exists: false } },
+    { projection: { _id: 1 } },
+  ))
+    await School.collection.updateOne(
+      { _id: school._id, schoolCode: { $exists: false } },
+      { $set: { schoolCode: newSchoolCode() } },
+    );
+  if (
+    await School.collection.findOne({
+      schoolCode: {
+        $not: /^SCH-[A-F0-9]{8}-[A-F0-9]{4}-4[A-F0-9]{3}-[89AB][A-F0-9]{3}-[A-F0-9]{12}$/,
+      },
+    })
+  )
+    throw new Error(
+      "Invalid permanent school code; existing identity was retained.",
+    );
+  await School.init();
+}

@@ -2555,3 +2555,237 @@ td:first-child {
     -webkit-print-color-adjust: exact;
   }
 }
+/* Child navigation wraps on narrow phone screens and never appears in print. */
+.parent-child-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.management-report-sheet {
+  background: white;
+  padding: 20px;
+  border: 1px solid #dde6f3;
+  border-radius: 12px;
+  margin-top: 20px;
+}
+.management-report-sheet header {
+  margin-bottom: 18px;
+}
+.report-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+.management-report-sheet td,
+.management-report-sheet th {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.management-report-sheet footer {
+  font-size: 12px;
+  color: #475569;
+  margin-top: 16px;
+}
+@page management {
+  size: A4 landscape;
+  margin: 12mm;
+}
+@media print {
+  .management-report-sheet {
+    page: management;
+    border: 0;
+    border-radius: 0;
+    margin: 0;
+    padding: 0;
+    font-size: 10pt;
+  }
+  .management-report-sheet header,
+  .management-report-sheet h3 {
+    break-after: avoid;
+  }
+  .management-report-sheet .report-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .management-report-sheet .stat-card {
+    border: 1px solid #bbb;
+    padding: 6px;
+    break-inside: avoid;
+    min-width: 90px;
+  }
+  .management-report-sheet .stat-card h3 {
+    font-size: 9pt;
+  }
+  .management-report-sheet .stat-card strong {
+    font-size: 12pt;
+  }
+  .management-report-sheet .table-scroll {
+    overflow: visible;
+  }
+  .management-report-sheet table {
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+  }
+  .management-report-sheet td,
+  .management-report-sheet th {
+    padding: 6px 4px;
+    border: 1px solid #bbb;
+    font-size: 8pt;
+  }
+  .management-report-sheet thead {
+    display: table-header-group;
+  }
+  .management-report-sheet tfoot {
+    display: table-row-group;
+  }
+  .management-report-sheet tr {
+    break-inside: avoid;
+  }
+}
+.notice-card {
+  margin-bottom: 1rem;
+  overflow-wrap: anywhere;
+}
+.notice-unread {
+  border-left: 4px solid #2563eb;
+}
+.notice-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.notice-priority {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: #eef2ff;
+  text-transform: capitalize;
+  font-size: 12px;
+}
+.notice-urgent {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.notice-high {
+  background: #ffedd5;
+  color: #9a3412;
+}
+.notice-low {
+  background: #f1f5f9;
+  color: #475569;
+}
+.notice-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.5rem 1rem 0.5rem 0;
+}
+.announcements-workspace textarea {
+  width: 100%;
+}
+.notice-notifications {
+  margin-bottom: 1rem;
+}
+.homework-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.homework-list-item {
+  padding: 1rem 0;
+  border-bottom: 1px solid #dde6f3;
+}
+.homework-submission textarea,
+.homework-workspace textarea {
+  width: 100%;
+  min-height: 90px;
+}
+.homework-workspace .panel {
+  margin-bottom: 1rem;
+}
+.timetable-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1rem;
+  align-items: end;
+}
+.timetable-sheet {
+  background: white;
+  border: 1px solid #dde6f3;
+  border-radius: 12px;
+  padding: 20px;
+  margin-top: 20px;
+}
+.timetable-sheet header {
+  margin-bottom: 20px;
+}
+.timetable-sheet td,
+.timetable-sheet th {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.timetable-break {
+  background: #f1f5f9;
+}
+.timetable-inactive {
+  color: #64748b;
+}
+.timetable-sheet footer {
+  margin-top: 18px;
+  font-size: 12px;
+  color: #475569;
+}
+@page timetable {
+  size: A4 portrait;
+  margin: 12mm;
+}
+@media print {
+  .timetable-sheet {
+    page: timetable;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    margin: 0;
+    font-size: 10pt;
+  }
+  .timetable-sheet header {
+    break-after: avoid;
+  }
+  .timetable-sheet .table-scroll {
+    overflow: visible;
+  }
+  .timetable-sheet table {
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+  }
+  .timetable-sheet th,
+  .timetable-sheet td {
+    padding: 7px 5px;
+    font-size: 9pt;
+    border: 1px solid #bbb;
+  }
+  .timetable-sheet thead {
+    display: table-header-group;
+  }
+  .timetable-sheet tr {
+    break-inside: avoid;
+  }
+  .timetable-sheet .timetable-inactive {
+    display: none;
+  }
+}
+.cloud-access-banner {
+  position: relative;
+  z-index: 70;
+  padding: 12px 20px;
+  background: #fff3cf;
+  color: #503b00;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

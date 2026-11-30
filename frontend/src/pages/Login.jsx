@@ -14,10 +14,14 @@ import Brand from "../components/Brand";
 import { useAuth } from "../context/AuthContext";
 import { errorMessage } from "../lib/api";
 import useLoginSchool from "../hooks/useLoginSchool";
-export default function Login({ schoolLogin = false, teacherLogin = false }) {
+export default function Login({
+  schoolLogin = false,
+  teacherLogin = false,
+  parentLogin = false,
+}) {
   const { user, loading, login } = useAuth();
   const { school, schoolId, setSchoolId, schoolQuery } = useLoginSchool(
-    schoolLogin || teacherLogin,
+    schoolLogin || teacherLogin || parentLogin,
   );
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -32,10 +36,14 @@ export default function Login({ schoolLogin = false, teacherLogin = false }) {
         {
           email: form.get("email").trim(),
           password: form.get("password"),
-          ...((schoolLogin || teacherLogin) && schoolId ? { schoolId } : {}),
+          ...((schoolLogin || teacherLogin || parentLogin) && schoolId
+            ? { schoolId }
+            : {}),
         },
         schoolLogin,
         teacherLogin,
+        false,
+        parentLogin,
       );
     } catch (e) {
       setError(errorMessage(e));
@@ -97,22 +105,26 @@ export default function Login({ schoolLogin = false, teacherLogin = false }) {
             <LockKeyhole size={23} />
           </span>
           <div className="eyebrow">
-            {teacherLogin
-              ? "TEACHER SCORE WORKSPACE"
-              : schoolLogin
-                ? "SCHOOL ADMINISTRATOR PORTAL"
-                : "SUPER ADMIN PORTAL"}
+            {parentLogin
+              ? "PARENT PORTAL"
+              : teacherLogin
+                ? "TEACHER SCORE WORKSPACE"
+                : schoolLogin
+                  ? "SCHOOL ADMINISTRATOR PORTAL"
+                  : "SUPER ADMIN PORTAL"}
           </div>
           <h2>Welcome back.</h2>
           <p className="muted">
-            {teacherLogin
-              ? "Sign in to enter scores for your assigned subjects."
-              : schoolLogin
-                ? "Sign in to your school workspace."
-                : "Sign in to manage your school network."}
+            {parentLogin
+              ? "Sign in to view your verified children's school records."
+              : teacherLogin
+                ? "Sign in to enter scores for your assigned subjects."
+                : schoolLogin
+                  ? "Sign in to your school workspace."
+                  : "Sign in to manage your school network."}
           </p>
           <form onSubmit={submit}>
-            {(schoolLogin || teacherLogin) && (
+            {(schoolLogin || teacherLogin || parentLogin) && (
               <label>
                 School ID (optional for existing accounts)
                 <input
@@ -169,11 +181,13 @@ export default function Login({ schoolLogin = false, teacherLogin = false }) {
           </form>
           <p className="login-help">
             <ShieldCheck size={16} />
-            {teacherLogin
-              ? "Authorised teaching staff only."
-              : schoolLogin
-                ? "Authorized school administrators only."
-                : "Authorized platform administrators only."}
+            {parentLogin
+              ? "Administrator-provisioned parent accounts only."
+              : teacherLogin
+                ? "Authorised teaching staff only."
+                : schoolLogin
+                  ? "Authorized school administrators only."
+                  : "Authorized platform administrators only."}
           </p>
           <Link
             className="portal-link text-link"
@@ -197,6 +211,14 @@ export default function Login({ schoolLogin = false, teacherLogin = false }) {
           >
             Student sign in
           </Link>
+          {!parentLogin && (
+            <Link
+              className="portal-link text-link"
+              to={`/parent-login${schoolQuery}`}
+            >
+              Parent sign in
+            </Link>
+          )}
         </div>
         <div className="login-copyright no-print">Developed by Dev_Bigi</div>
       </section>

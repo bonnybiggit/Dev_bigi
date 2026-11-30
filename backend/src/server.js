@@ -9,14 +9,17 @@ try {
   await initializeDatabase();
   const app = createApp(config);
   const stopBackups = app.locals.backups?.start();
+  const stopCloudSync = app.locals.cloudSync.start();
   const server = app.listen(config.PORT, () =>
     console.log(`API listening on port ${config.PORT}`),
   );
   for (const signal of ["SIGINT", "SIGTERM"])
     process.on(signal, () => {
       const backupsStopped = stopBackups?.();
+      const cloudStopped = stopCloudSync();
       server.close(async () => {
         await backupsStopped;
+        await cloudStopped;
         await mongoose.disconnect();
         process.exit(0);
       });

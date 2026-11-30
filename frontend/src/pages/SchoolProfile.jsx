@@ -184,7 +184,7 @@ export default function SchoolProfile() {
           </form>
           <div className="school-login-links">
             <h3>School sign-in links</h3>
-            {["school", "teacher", "student"].map((role) => (
+            {["school", "teacher", "student", "parent"].map((role) => (
               <p key={role}>
                 <a href={`/${role}-login?school=${user.schoolId}`}>
                   {role} sign in

@@ -3,6 +3,7 @@ import Modal from "./Modal";
 import { StatusBadge } from "./SchoolTable";
 import { api, errorMessage } from "../lib/api";
 import AdministratorManagement from "./AdministratorManagement";
+import SchoolBackupOwner from "./SchoolBackupOwner";
 export default function SchoolDetails({ school, onClose, onUpdate }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -86,6 +87,7 @@ export default function SchoolDetails({ school, onClose, onUpdate }) {
           </button>
         )}
         <AdministratorManagement schoolId={school._id} />
+        <SchoolBackupOwner school={school} onUpdate={onUpdate} />
       </div>
     </Modal>
   );

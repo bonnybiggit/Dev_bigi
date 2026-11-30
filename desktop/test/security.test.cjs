@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { randomBytes, X509Certificate } = require("node:crypto");
 const { spawn } = require("node:child_process");
+const net = require("node:net");
 const mongoose = require("mongoose");
 const {
   startMongo,
@@ -42,7 +43,29 @@ test(
 test(
   "existing desktop data upgrades to authenticated loopback MongoDB and survives restarts",
   { skip: process.platform !== "win32", timeout: 180000 },
-  async () => {
+  async (t) => {
+    const occupied = await new Promise((resolve) => {
+      const socket = net.connect({ host: "127.0.0.1", port });
+      socket.setTimeout(1000);
+      socket.once("connect", () => {
+        socket.destroy();
+        resolve(true);
+      });
+      socket.once("error", () => {
+        socket.destroy();
+        resolve(false);
+      });
+      socket.once("timeout", () => {
+        socket.destroy();
+        resolve(true);
+      });
+    });
+    if (occupied) {
+      t.skip(
+        "Desktop MongoDB port is occupied; close the school server before running this isolated migration drill.",
+      );
+      return;
+    }
     const root = path.resolve(
         __dirname,
         "../../.local",

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../lib/api";
+import { brand } from "../lib/branding";
 
 export function SchoolLogo({ school, className = "school-logo" }) {
   const source = school?.logoUrl || "";
@@ -34,7 +35,7 @@ export default function SchoolIdentity({ school }) {
     <div className="school-identity">
       <SchoolLogo school={school} />
       <div>
-        <h2>{school?.name || "School Management"}</h2>
+        <h2>{school?.name || brand.productName}</h2>
         <SchoolContact school={school} />
       </div>
     </div>

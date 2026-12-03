@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
+import { brand } from "../lib/branding";
 
 export default function useLoginSchool(enabled = true) {
   const [params] = useSearchParams();
@@ -25,7 +26,7 @@ export default function useLoginSchool(enabled = true) {
   useEffect(() => {
     document.title = school?.name
       ? `${school.name} | Sign in`
-      : "School Management | Sign in";
+      : `${brand.productName} | Sign in`;
   }, [school]);
   return {
     schoolId,

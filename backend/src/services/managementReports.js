@@ -329,7 +329,7 @@ export async function managementReport(req, input) {
       { class: "byClass", term: "byTerm", category: "byCategory" }[
         input.groupBy
       ]
-    ].map(({ id, name, ...values }) => ({
+    ].map(({ id: _id, name, ...values }) => ({
       group: name || "Unnamed group",
       ...values,
     }));

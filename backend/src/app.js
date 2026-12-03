@@ -4,6 +4,7 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import mongoose from "mongoose";
 import { ZodError } from "zod";
+import { searchRoutes } from "./routes/search.js";
 import { authRoutes } from "./routes/auth.js";
 import { schoolRoutes } from "./routes/schools.js";
 import { schoolWorkspaceRoutes } from "./routes/schoolWorkspace.js";
@@ -19,34 +20,48 @@ import { tenantBackupRoutes } from "./routes/tenantBackups.js";
 import { TenantBackupService } from "./services/tenantBackups.js";
 import { CloudSyncService } from "./services/cloudSync.js";
 import { cloudSyncRoutes } from "./routes/cloudSync.js";
+import { CloudBackupService } from "./services/cloudBackups.js";
+import { cloudBackupRoutes } from "./routes/cloudBackups.js";
+import { LicenseService } from "./services/licenses.js";
+import { licenseRoutes } from "./routes/licenses.js";
+import { registrationRoutes } from "./routes/registration.js";
+import { EmailOutbox } from "./services/emailOutbox.js";
 export function createApp(
   config,
   {
     backups = buildBackupService(config),
     tenantBackups = new TenantBackupService(config),
     cloudSync = new CloudSyncService(config),
+    cloudBackups = new CloudBackupService(config, { tenantBackups }),
+    licenses = new LicenseService(config),
+    emailOutbox = new EmailOutbox(config),
   } = {},
 ) {
   const app = express();
   app.disable("x-powered-by");
   app.locals.backups = backups;
   app.locals.cloudSync = cloudSync;
+  app.locals.licenses = licenses;
+  app.locals.emailOutbox = emailOutbox;
   app.use(
     helmet(),
     cors({ origin: config.FRONTEND_ORIGIN, credentials: true }),
     (req, res, next) =>
       express.json({
         limit:
-          config.CLOUD_SYNC_MODE === "receiver" &&
-          req.path === "/api/cloud-sync/receive"
-            ? "12mb"
-            : req.path === "/api/school/profile/logo"
-              ? "360kb"
-              : /^\/api\/(teacher|student)\/homework(?:\/[a-f\d]{24}(?:\/submission)?)?$/i.test(
-                    req.path,
-                  )
-                ? "1100kb"
-                : "64kb",
+          config.CLOUD_BACKUP_MODE === "vault" &&
+          req.path === "/api/cloud-backups/rpc"
+            ? "400kb"
+            : config.CLOUD_SYNC_MODE === "receiver" &&
+                req.path === "/api/cloud-sync/receive"
+              ? "12mb"
+              : req.path === "/api/school/profile/logo"
+                ? "360kb"
+                : /^\/api\/(teacher|student)\/homework(?:\/[a-f\d]{24}(?:\/submission)?)?$/i.test(
+                      req.path,
+                    )
+                  ? "1100kb"
+                  : "64kb",
       })(req, res, next),
     cookieParser(),
   );
@@ -55,9 +70,14 @@ export function createApp(
     if (
       !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
       !(
+        config.CLOUD_BACKUP_MODE === "vault" &&
+        req.path === "/cloud-backups/rpc"
+      ) &&
+      !(
         config.CLOUD_SYNC_MODE === "receiver" &&
         req.path === "/cloud-sync/receive"
       ) &&
+      req.path !== "/licenses/activation/exchange" &&
       req.get("origin") !== config.FRONTEND_ORIGIN
     )
       return res.status(403).json({ message: "Untrusted request origin." });
@@ -70,7 +90,7 @@ export function createApp(
       );
       const read =
         ["GET", "HEAD", "OPTIONS"].includes(req.method) &&
-        /^\/(student(?:\/|$)|parent(?:\/|$)|branding\/|cloud-sync\/info$|health$)/.test(
+        /^\/(student(?:\/|$)|parent(?:\/|$)|branding\/|cloud-sync\/info$|search$|health$)/.test(
           req.path,
         );
       if (auth || read || req.path === "/cloud-sync/receive") return next();
@@ -87,7 +107,23 @@ export function createApp(
       database: connected ? "connected" : "disconnected",
     });
   });
+  if (config.CLOUD_BACKUP_MODE === "vault")
+    app.use("/api", (req, res, next) =>
+      req.path === "/cloud-backups/rpc"
+        ? next()
+        : res.status(403).json({
+            message:
+              "Cloud backup vault accepts only backup protocol requests.",
+          }),
+    );
+  app.use("/api/registration", registrationRoutes(config, licenses, emailOutbox));
   app.use("/api/auth", authRoutes(config));
+  app.use("/api/search", searchRoutes(config));
+  app.use("/api/licenses", licenseRoutes(config, licenses));
+  app.use(
+    "/api/cloud-backups",
+    cloudBackupRoutes(config, cloudBackups, tenantBackups),
+  );
   app.use("/api/cloud-sync", cloudSyncRoutes(config, cloudSync));
   app.use("/api/desktop", desktopRoutes(config));
   app.use("/api/backups", backupRoutes(config, backups));

@@ -6,6 +6,22 @@ function fields() {
   document.getElementById("fingerprint-row").hidden = mode !== "client";
 }
 const render = (value) => {
+  if (value.branding) {
+    document.title = value.branding.productName;
+    document.getElementById("product-name").textContent =
+      value.branding.productName;
+    const contact = document.getElementById("company-contact");
+    contact.textContent = `Powered by ${value.branding.companyName}`;
+    contact.href = value.branding.contactUrl;
+    document.documentElement.style.setProperty(
+      "--brand-navy",
+      value.branding.navy,
+    );
+    document.documentElement.style.setProperty(
+      "--brand-gold",
+      value.branding.gold,
+    );
+  }
   document.getElementById("firewall-section").hidden =
     value.connection?.mode !== "server";
   document.getElementById("status").textContent = value.message;

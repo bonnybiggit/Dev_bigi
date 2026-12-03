@@ -1,3 +1,4 @@
+import { newAccountInput as account } from "../validation/account.js";
 import { Router } from "express";
 import mongoose from "mongoose";
 import bcrypt from "bcrypt";
@@ -13,23 +14,6 @@ import {
 } from "../middleware/auth.js";
 import { fail } from "../services/schoolConfiguration.js";
 
-const account = z
-  .object({
-    name: z.string().trim().min(2).max(120),
-    email: z
-      .email()
-      .max(254)
-      .transform((v) => v.toLowerCase()),
-    password: z
-      .string()
-      .min(12)
-      .max(72)
-      .refine(
-        (v) => Buffer.byteLength(v, "utf8") <= 72,
-        "Password exceeds 72 UTF-8 bytes",
-      ),
-  })
-  .strict();
 const input = z.discriminatedUnion("mode", [
   z
     .object({
@@ -139,18 +123,16 @@ export function desktopRoutes(config) {
               { $set: { ownerId: owner._id, schoolId: schoolId || null } },
               { session },
             );
-          await db
-            .collection("_desktopAudit")
-            .insertOne(
-              {
-                action: "first_run_registered",
-                ownerId: owner._id,
-                schoolId: schoolId || null,
-                mode: body.mode,
-                createdAt: new Date(),
-              },
-              { session },
-            );
+          await db.collection("_desktopAudit").insertOne(
+            {
+              action: "first_run_registered",
+              ownerId: owner._id,
+              schoolId: schoolId || null,
+              mode: body.mode,
+              createdAt: new Date(),
+            },
+            { session },
+          );
         },
         { writeConcern: { w: "majority", j: true } },
       );
@@ -214,14 +196,13 @@ export function desktopRoutes(config) {
           409,
           "The recovered installation has no active installation owner.",
         );
-      await mongoose.connection.db
-        .collection("_desktopAudit")
-        .insertOne({
-          action: "recovery_activation_authorized",
-          actorId: req.user._id,
-          database: body.database,
-          createdAt: new Date(),
-        });
+      await req.app.locals.licenses.prepareRecovery(target, req.user);
+      await mongoose.connection.db.collection("_desktopAudit").insertOne({
+        action: "recovery_activation_authorized",
+        actorId: req.user._id,
+        database: body.database,
+        createdAt: new Date(),
+      });
       res.json({ authorized: true, database: body.database });
     },
   );

@@ -1,8 +1,6 @@
 {
   "name": "school-management-desktop-preview",
   "version": "0.2.0",
-  "description": "Independent offline school management Windows desktop preview",
-  "author": "School Management",
   "private": true,
   "main": "desktop/main.cjs"
 }

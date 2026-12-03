@@ -2,6 +2,8 @@
 import { Navigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import Brand from "../components/Brand";
+import { ThemeControl } from "../context/ThemeContext";
+import PoweredBy from "../components/PoweredBy";
 import { useAuth } from "../context/AuthContext";
 import { dashboardPath } from "../lib/navigation";
 import { errorMessage } from "../lib/api";
@@ -37,6 +39,9 @@ export default function StudentLogin() {
   }
   return (
     <div className="password-page student-login">
+      <div className="login-theme no-print">
+        <ThemeControl />
+      </div>
       <section className="password-card">
         <Brand school={school} />
         <h1>Student sign in</h1>
@@ -94,7 +99,9 @@ export default function StudentLogin() {
           </button>
         </form>
         <p>Forgot your password? Ask your school administrator for help.</p>
-        <footer className="no-print">Developed by Dev_Bigi</footer>
+        <footer className="no-print">
+          <PoweredBy />
+        </footer>
       </section>
     </div>
   );

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api, errorMessage } from "../lib/api";
+import CloudBackups from "../components/CloudBackups";
 export default function SchoolBackups({ replacement = false }) {
   const { user } = useAuth(),
     base = `/school-backups/${replacement ? "replacement" : user.schoolId}`;
@@ -97,6 +98,14 @@ export default function SchoolBackups({ replacement = false }) {
           {notice}
         </p>
       )}
+      <CloudBackups
+        replacement={replacement}
+        onImport={async (backup) => {
+          await load();
+          setSelected(backup.id);
+          setStage(null);
+        }}
+      />
       <section className="panel profile-panel">
         <h2>Authorize an operation</h2>
         <p>

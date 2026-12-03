@@ -28,6 +28,14 @@ const schoolSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true, maxlength: 160 },
     city: { type: String, required: true, trim: true },
     country: { type: String, required: true, trim: true },
+    state: { type: String, trim: true, maxlength: 80, default: "" },
+    lga: { type: String, trim: true, maxlength: 80, default: "" },
+    town: { type: String, trim: true, maxlength: 80, default: "" },
+    locationMode: {
+      type: String,
+      enum: ["structured", "manual"],
+      default: "manual",
+    },
     address: { type: String, trim: true, maxlength: 300, default: "" },
     phone: { type: String, trim: true, maxlength: 30, default: "" },
     email: {

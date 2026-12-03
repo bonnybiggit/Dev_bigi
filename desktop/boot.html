@@ -4,13 +4,14 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'"
+      content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'"
     />
-    <title>School Desktop Preview</title>
+    <title>Starting…</title>
+    <link rel="icon" href="../branding/icon.svg" type="image/svg+xml" />
     <style>
       body {
         background: #f3f6fb;
-        color: #162b4a;
+        color: var(--brand-navy, #101e38);
         font: 16px system-ui;
         margin: 0;
         padding: 60px;
@@ -29,7 +30,7 @@
         line-height: 1.7;
       }
       button {
-        background: #245fc3;
+        background: var(--brand-navy, #101e38);
         color: white;
         border: 0;
         border-radius: 8px;
@@ -42,11 +43,31 @@
         color: #65758d;
         font-size: 13px;
       }
+      footer a {
+        color: inherit;
+        text-underline-offset: 3px;
+      }
+      footer a:hover {
+        color: var(--brand-navy);
+      }
+      footer a:focus-visible {
+        outline: 2px solid var(--brand-gold);
+        outline-offset: 4px;
+      }
     </style>
   </head>
   <body>
     <main>
-      <h1>School Desktop Preview</h1>
+      <h1>
+        <img
+          src="../branding/icon.svg"
+          alt=""
+          width="48"
+          height="48"
+          style="vertical-align: middle"
+        />
+        <span id="product-name">Starting…</span>
+      </h1>
       <p id="status" role="status">Starting the local school installation...</p>
       <p>
         Your school's records and encrypted backups stay in your persistent
@@ -140,7 +161,9 @@
           the Private-profile firewall; never allow MongoDB port 27028.
         </p>
       </section>
-      <footer>Developed by Dev_Bigi</footer>
+      <footer>
+        <a id="company-contact" target="_blank" rel="noopener noreferrer"></a>
+      </footer>
     </main>
     <script src="boot.js"></script>
   </body>

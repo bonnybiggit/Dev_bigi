@@ -8,6 +8,7 @@ const assert = require("node:assert/strict");
 const { spawn, spawnSync } = require("node:child_process");
 const { pathToFileURL } = require("node:url");
 const { X509Certificate } = require("node:crypto");
+const { installedExecutable, releaseInstaller } = require("./branding.cjs");
 const resume = process.argv
   .find((v) => v.startsWith("--resume-run="))
   ?.slice(13);
@@ -30,7 +31,7 @@ assert(ip, "Connect this PC to a private IPv4 LAN first.");
 const serverUrl = `https://${ip}:5443`,
   password = "Synthetic-LAN-test-2026!",
   email = "admin@lan-preview.test";
-const executable = path.join(install, "School Management Desktop Preview.exe");
+const executable = () => installedExecutable(install);
 const bootURL = pathToFileURL(
   path.join(install, "resources", "app.asar", "desktop", "boot.html"),
 ).href;
@@ -48,7 +49,7 @@ class Desktop {
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
     this.child = spawn(
-      executable,
+      executable(),
       [
         "--preview-verify",
         ...(standalone ? ["--preview-standalone"] : []),
@@ -251,11 +252,11 @@ function browser(origin, ca) {
   }
   const installed = reuseInstall
     ? { status: 0 }
-    : spawnSync(
-        path.join(root, "release", "setup.exe"),
-        ["/S", `/D=${install}`],
-        { windowsHide: true, windowsVerbatimArguments: true, timeout: 180000 },
-      );
+    : spawnSync(releaseInstaller(root), ["/S", `/D=${install}`], {
+        windowsHide: true,
+        windowsVerbatimArguments: true,
+        timeout: 180000,
+      });
   assert.equal(installed.status, 0);
   const main = new Desktop(mainData, 9340);
   await main.launch(true);

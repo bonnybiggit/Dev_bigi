@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { locationShape, validateLocation } from "./location.js";
 export const objectId = z.string().regex(/^[a-f\d]{24}$/i, "Invalid record ID");
 const text = (max) => z.string().trim().min(2).max(max);
 export const day = z
@@ -103,6 +104,7 @@ const phone = z
   );
 export const profileInput = z
   .object({
+    ...locationShape,
     name: text(160),
     city: text(80),
     country: text(80),
@@ -138,4 +140,5 @@ export const profileInput = z
         }
       }, "Choose an uploaded school logo or an HTTPS image URL without credentials"),
   })
-  .strict();
+  .strict()
+  .superRefine(validateLocation);

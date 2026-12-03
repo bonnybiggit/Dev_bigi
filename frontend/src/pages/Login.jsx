@@ -11,6 +11,8 @@ import {
   Check,
 } from "lucide-react";
 import Brand from "../components/Brand";
+import { ThemeControl } from "../context/ThemeContext";
+import PoweredBy from "../components/PoweredBy";
 import { useAuth } from "../context/AuthContext";
 import { errorMessage } from "../lib/api";
 import useLoginSchool from "../hooks/useLoginSchool";
@@ -56,6 +58,9 @@ export default function Login({
   if (user) return <Navigate to={dashboardPath(user)} replace />;
   return (
     <div className="login-page">
+      <div className="login-theme no-print">
+        <ThemeControl />
+      </div>
       <section className="login-story">
         <Brand school={school} />
         <div className="story-content">
@@ -97,7 +102,9 @@ export default function Login({
             </span>
           </div>
         </div>
-        <div className="story-footer no-print">Developed by Dev_Bigi</div>
+        <div className="story-footer no-print">
+          <PoweredBy />
+        </div>
       </section>
       <section className="login-form-panel">
         <div className="login-form">
@@ -179,6 +186,7 @@ export default function Login({
               {busy ? "Signing in…" : "Sign in to workspace"}
             </button>
           </form>
+          {schoolLogin && <Link className="portal-link text-link" to="/register">Register a school</Link>}
           <p className="login-help">
             <ShieldCheck size={16} />
             {parentLogin
@@ -220,7 +228,9 @@ export default function Login({
             </Link>
           )}
         </div>
-        <div className="login-copyright no-print">Developed by Dev_Bigi</div>
+        <div className="login-copyright no-print">
+          <PoweredBy />
+        </div>
       </section>
     </div>
   );

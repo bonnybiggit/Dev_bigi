@@ -1,0 +1,63 @@
+{
+  "retrieved": "2026-12-02",
+  "sources": [
+    {
+      "url": "https://github.com/xosasx/nigerian-local-government-areas",
+      "license": "MIT",
+      "sha256": "8ef4bd1a80cf0a5334bb4f7571668ae218eaec682e27c241cd19957036d10b39"
+    },
+    {
+      "url": "https://download.geonames.org/export/dump/NG.zip",
+      "license": "CC BY 4.0",
+      "attribution": "GeoNames geographical database",
+      "sha256": "e43732f86dd159f035e21a57dcefd2885e556c074ffac34e8b1254027832ce99"
+    },
+    {
+      "url": "https://www.fcthighcourt.gov.ng/wp-content/uploads/2022/01/Nigeria_Constitution_1999_en.pdf",
+      "purpose": "First Schedule: states and council structure; names have normalized contemporary spelling"
+    },
+    {
+      "url": "https://inecnigeria.org/about/state-offices/",
+      "purpose": "Independent per-state council counts"
+    }
+  ],
+  "checks": {
+    "states": 37,
+    "lgas": 774,
+    "everyLgaMatchedToGazetteer": true,
+    "townSuggestions": 47206
+  },
+  "aliases": {
+    "Obi Ngwa": "Obi Nwga",
+    "Osisioma": "Osisioma Ngwa",
+    "Lamurde": "Larmurde",
+    "Toungo": "Teungo",
+    "Yenagoa": "Yenegoa",
+    "Otukpo": "Oturkpo",
+    "Igueben": "Iguegben",
+    "Abuja": "Municipal Area Council",
+    "Shongom": "Shomgom",
+    "Ezinihitte Mbaise": "Ezinihitte",
+    "Onuimo": "Unuimo",
+    "Malam Madori": "Malam Maduri",
+    "Sule Tankarkar": "Sule Tankakar",
+    "Kubau": "Kuban",
+    "Garun Malam": "Garum Mallam",
+    "Nasarawa": "Nassarawa",
+    "Aliero": "Aleiro",
+    "Danko-Wasagu": "Wasagu-Danko",
+    "Somolu": "Shomolu",
+    "Munya": "Muya",
+    "Yewa North": "Egbado North",
+    "Yewa South": "Egbado South",
+    "Ayedaade": "Aiyedade",
+    "Ilesa East": "Ilesha East",
+    "Ilesa West": "Ilesha West",
+    "Oorelope": "Orelope",
+    "Emohua": "Emuoha",
+    "Omuma": "Omumma",
+    "Bade": "Barde",
+    "Tarmuwa": "Tarmua"
+  },
+  "limitations": "Town suggestions are populated-place records matched by GeoNames administrative codes, not a complete settlement register. Historic/inaccurate gazetteer associations may exist. Manual entry is always available. Coordinates are representative points, not council boundaries; nearest-council detection is only a suggestion."
+}

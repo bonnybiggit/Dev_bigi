@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { configurationError } from "../lib/academicConfiguration";
 import { staffLabels } from "../lib/staff";
@@ -18,6 +19,8 @@ import StaffDetails from "../components/StaffDetails";
 import ConfirmationDialog from "../components/ConfirmationDialog";
 
 export default function StaffManagement() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const recordId = searchParams.get("record");
   const [filters, setFilters] = useState({
     search: "",
     category: "",
@@ -38,6 +41,13 @@ export default function StaffManagement() {
   const [editor, setEditor] = useState(null);
   const [selected, setSelected] = useState(null);
   const [confirmation, setConfirmation] = useState(null);
+  useEffect(() => {
+    setSelected(null);
+    if (!recordId || !/^[a-f0-9]{24}$/i.test(recordId)) return;
+    const controller = new AbortController();
+    api.get(`/school/staff/${recordId}`, {signal: controller.signal}).then(({data}) => setSelected(data.record)).catch(e => {if(e.code !== "ERR_CANCELED") setActionError(configurationError(e));});
+    return () => controller.abort();
+  }, [recordId]);
   const loadOptions = useCallback(async () => {
     setOptionsError("");
     try {
@@ -408,7 +418,7 @@ export default function StaffManagement() {
         <StaffDetails
           record={selected}
           {...options}
-          onClose={() => setSelected(null)}
+          onClose={() => {setSelected(null); if(recordId) {const next = new URLSearchParams(searchParams); next.delete("record"); setSearchParams(next, {replace:true});}}}
           onEdit={(record) => {
             setSelected(null);
             setEditor({ record });

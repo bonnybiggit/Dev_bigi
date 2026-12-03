@@ -5,13 +5,20 @@ import { AuthProvider } from "./context/AuthContext.jsx";
 import App from "./App.jsx";
 import ConnectionStatus from "./components/ConnectionStatus.jsx";
 import "./styles.css";
+import { brand } from "./lib/branding";
+import { ThemeProvider, initializeTheme } from "./context/ThemeContext";
+initializeTheme();
+document.documentElement.style.setProperty("--brand-navy", brand.navy);
+document.documentElement.style.setProperty("--brand-gold", brand.gold);
 createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    <BrowserRouter>
-      <AuthProvider>
-        <ConnectionStatus />
-        <App />
-      </AuthProvider>
-    </BrowserRouter>
+    <ThemeProvider>
+      <BrowserRouter>
+        <AuthProvider>
+          <ConnectionStatus />
+          <App />
+        </AuthProvider>
+      </BrowserRouter>
+    </ThemeProvider>
   </React.StrictMode>,
 );

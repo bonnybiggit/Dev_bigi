@@ -6,7 +6,7 @@
   nsExec::Exec '"$PowerShellPath" -NoProfile -NonInteractive -WindowStyle Hidden -Command "try { $$target=[IO.Path]::GetFullPath($$env:SCHOOL_PREVIEW_INSTALL_DIR).TrimEnd([char]92)+[char]92; $$p=@(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$target,[StringComparison]::OrdinalIgnoreCase) }); if($$p.Count -gt 0){exit 2}; exit 0 } catch { exit 3 }"'
   Pop $R0
   StrCmp $R0 0 preview_process_check_complete
-  MessageBox MB_OK|MB_ICONSTOP "Close this installed School Desktop Preview normally and wait for its database to stop before continuing. If process inspection is denied, use the same Windows account and check local policy." /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "Close this installed ${PRODUCT_NAME} normally and wait for its database to stop before continuing. If process inspection is denied, use the same Windows account and check local policy." /SD IDOK
   SetErrorLevel 2
   Quit
   preview_process_check_complete:
@@ -33,7 +33,7 @@
     StrCpy $R2 $R3
     Goto preview_check_install_parent
   preview_unsafe_directory:
-    MessageBox MB_OK|MB_ICONSTOP "Choose an installation directory separate from the persistent SchoolManagementDesktopPreview data folder."
+    MessageBox MB_OK|MB_ICONSTOP "Choose an installation directory separate from the persistent school data folder."
     Abort
   preview_safe_directory:
   DetailPrint "School databases, settings and backups are stored outside the installation directory."

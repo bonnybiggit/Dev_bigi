@@ -23,6 +23,7 @@ import {
   validateRelationships,
 } from "./tenantInventory.js";
 import { fail } from "./schoolConfiguration.js";
+import { LicenseService } from "./licenses.js";
 const { BSON } = mongoose.mongo;
 const oid = (id) => new mongoose.Types.ObjectId(id);
 export class TenantBackupService {
@@ -30,11 +31,13 @@ export class TenantBackupService {
     config,
     {
       client,
+      licenses = new LicenseService(config),
       folder = config.TENANT_BACKUP_DIRECTORY ||
         path.resolve(".local/tenant-backups"),
     } = {},
   ) {
     this.client = client;
+    this.licenses = licenses;
     this.folder = folder;
     this.config = config;
   }
@@ -445,6 +448,7 @@ export class TenantBackupService {
         )
           fail(403, "Archived owner password is incorrect.");
         const staged = this.client.db("school_stage_" + row.stageId);
+        await this.licenses.writable(manifest.schoolCode);
         await this.verifyStage(staged, manifest);
         const before = replacement
           ? null

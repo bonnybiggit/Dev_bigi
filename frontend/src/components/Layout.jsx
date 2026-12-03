@@ -1,157 +1,107 @@
-import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { NavLink, Link, Outlet, useLocation } from "react-router-dom";
 import {
-  LayoutDashboard,
-  School,
+  ArrowLeft,
+  LayoutGrid,
   LogOut,
   Menu,
   X,
-  ShieldCheck,
-  Users,
-  GraduationCap,
-  BookOpen,
-  ClipboardCheck,
-  Library,
-  Wallet,
-  Settings,
-  CalendarDays,
-  CalendarRange,
-  ContactRound,
-  FileBarChart,
+  ChevronRight,
 } from "lucide-react";
+import GlobalSearch from "./GlobalSearch";
 import Brand from "./Brand";
+import PoweredBy from "./PoweredBy";
+import { brand } from "../lib/branding";
 import NoticeNotifications from "./NoticeNotifications";
+import LicenseNotice from "./LicenseNotice";
+import WorkspaceWelcome from "./WorkspaceWelcome";
+import {
+  WorkspaceLicenseProvider,
+  useWorkspaceLicense,
+} from "../context/WorkspaceLicenseContext";
+import { ThemeControl } from "../context/ThemeContext";
+import { modulesFor, moduleHome } from "../lib/workspace";
 import { useAuth } from "../context/AuthContext";
 import { errorMessage } from "../lib/api";
-export default function Layout() {
+const roles = {
+  super_admin: "Platform workspace",
+  school_admin: "School administration",
+  teacher: "Teacher workspace",
+  student: "Student workspace",
+  parent: "Parent workspace",
+};
+function Shell() {
   const { user, school, logout } = useAuth();
+  const [open, setOpen] = useState(false),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const sidebarRef = useRef(null),
+    toggleRef = useRef(null),
+    contentRef = useRef(null);
+  const [mobile, setMobile] = useState(
+    () => window.matchMedia("(max-width: 700px)").matches,
+  );
   useEffect(() => {
-    document.title = school?.name || "School Management";
+    const media = window.matchMedia("(max-width: 700px)");
+    const resize = () => {
+      setMobile(media.matches);
+      setOpen(false);
+    };
+    media.addEventListener("change", resize);
+    return () => media.removeEventListener("change", resize);
+  }, []);
+  useEffect(() => {
+    if (!mobile || !open) return;
+    const sidebar = sidebarRef.current;
+    const toggle = toggleRef.current;
+    const controls = () =>
+      [
+        ...sidebar.querySelectorAll("a[href],button:not([disabled]),summary"),
+      ].filter((element) => element.getClientRects().length);
+    sidebar.querySelector(".mobile-close")?.focus();
+    const keydown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+      }
+      if (event.key === "Tab") {
+        const elements = controls(),
+          first = elements[0],
+          last = elements.at(-1);
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
+    };
+    sidebar.addEventListener("keydown", keydown);
+    return () => {
+      sidebar.removeEventListener("keydown", keydown);
+      toggle?.focus();
+    };
+  }, [mobile, open]);
+  const location = useLocation(),
+    status = useWorkspaceLicense();
+  useEffect(() => {
+    setOpen(false);
+    if (contentRef.current) contentRef.current.scrollTop = 0;
+  }, [location.pathname]);
+  const modules = modulesFor(user.role),
+    home = moduleHome(user.role);
+  const groups = [...new Set(modules.map((m) => m.group))];
+  const current = [...modules]
+    .sort((a, b) => b.path.length - a.path.length)
+    .find(
+      (m) =>
+        location.pathname === m.path ||
+        (m.path !== "/" && location.pathname.startsWith(m.path + "/")),
+    );
+  useEffect(() => {
+    document.title = school?.name || brand.productName;
   }, [school]);
-  const [open, setOpen] = useState(false);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const location = useLocation();
-  const studentWorkspace = user.role === "student";
-  const parentWorkspace = user.role === "parent";
-  const teacherWorkspace = user.role === "teacher";
-  const schoolWorkspace = [
-    "school_admin",
-    "teacher",
-    "student",
-    "parent",
-  ].includes(user.role);
-  const workspaceBase = parentWorkspace
-    ? "/parent"
-    : studentWorkspace
-      ? "/student"
-      : teacherWorkspace
-        ? "/teacher"
-        : "/school";
-  const schoolLinks = parentWorkspace
-    ? [{ path: "", label: "My children", icon: Users }]
-    : studentWorkspace
-      ? [
-          ["dashboard", "Overview"],
-          ["profile", "My Profile"],
-          ["subjects", "My Subjects"],
-          ["attendance", "My Attendance"],
-          ["results", "Examinations & Results"],
-          ["report-cards", "Report Cards"],
-          ["fees", "School Fees"],
-          ["timetable", "Timetable"],
-          ["assignments", "Assignments & Homework"],
-          ["announcements", "Announcements"],
-          ["settings", "Settings"],
-        ].map(([path, label]) => ({ path: "/" + path, label, icon: BookOpen }))
-      : teacherWorkspace
-        ? [
-            { path: "", label: "Overview", icon: LayoutDashboard },
-            ...[
-              ["classes", "My Classes"],
-              ["subjects", "My Subjects"],
-              ["students", "My Students"],
-              ["attendance", "Attendance"],
-              ["examinations", "Examinations & Results"],
-              ["timetable", "Timetable"],
-              ["assignments", "Assignments & Homework"],
-              ["announcements", "Announcements"],
-              ["profile", "My Profile"],
-              ["settings", "Settings"],
-            ].map(([path, label]) => ({
-              path: "/" + path,
-              label,
-              icon: BookOpen,
-            })),
-          ]
-        : [
-            { path: "", label: "Overview", icon: LayoutDashboard },
-            { path: "/profile", label: "School Profile", icon: Settings },
-            { path: "/backups", label: "School Backups", icon: ShieldCheck },
-            {
-              path: "/cloud-sync",
-              label: "Optional Cloud Access",
-              icon: ShieldCheck,
-            },
-            { path: "/timetable", label: "Timetable", icon: CalendarDays },
-            {
-              path: "/announcements",
-              label: "Announcements & Notices",
-              icon: BookOpen,
-            },
-            {
-              path: "/sessions",
-              label: "Academic Sessions",
-              icon: CalendarDays,
-            },
-            { path: "/terms", label: "Terms", icon: CalendarRange },
-            { path: "/subjects", label: "Subjects", icon: Library },
-            { path: "/students", label: "Students & Admissions", icon: Users },
-            {
-              path: "/applications",
-              label: "Admission Applications",
-              icon: ClipboardCheck,
-            },
-            { path: "/forms", label: "Forms & Documents", icon: BookOpen },
-            {
-              path: "/guardians",
-              label: "Parents & Guardians",
-              icon: ContactRound,
-            },
-            { path: "/staff", label: "Teachers & Staff", icon: GraduationCap },
-            {
-              path: "/teacher-assignments",
-              label: "Teacher Assignments",
-              icon: BookOpen,
-            },
-            { path: "/classes", label: "Classes", icon: BookOpen },
-            {
-              path: "/attendance/student",
-              label: "Student Attendance",
-              icon: ClipboardCheck,
-            },
-            {
-              path: "/attendance/staff",
-              label: "Staff Attendance",
-              icon: ClipboardCheck,
-            },
-            {
-              path: "/attendance/reports",
-              label: "Attendance Reports",
-              icon: FileBarChart,
-            },
-            {
-              path: "/reports",
-              label: "Reports & Analytics",
-              icon: FileBarChart,
-            },
-            { path: "/finance", label: "Fees & Finance", icon: Wallet },
-            {
-              path: "/examinations",
-              label: "Examinations & Results",
-              icon: GraduationCap,
-            },
-          ];
   async function signOut() {
     setBusy(true);
     try {
@@ -162,8 +112,14 @@ export default function Layout() {
       setBusy(false);
     }
   }
+  const notices =
+    user.role === "school_admin"
+      ? "/school/announcements"
+      : ["student", "teacher"].includes(user.role)
+        ? "/" + user.role + "/announcements"
+        : "";
   return (
-    <div className="app-shell">
+    <div className="app-shell workspace-shell">
       {open && (
         <button
           className="sidebar-scrim"
@@ -171,7 +127,15 @@ export default function Layout() {
           onClick={() => setOpen(false)}
         />
       )}
-      <aside className={`sidebar ${open ? "is-open" : ""}`}>
+      <aside
+        id="workspace-navigation"
+        ref={sidebarRef}
+        className={"sidebar " + (open ? "is-open" : "")}
+        inert={mobile && !open}
+        role={mobile && open ? "dialog" : undefined}
+        aria-modal={mobile && open ? true : undefined}
+        aria-label="Workspace navigation"
+      >
         <Brand school={school} />
         <button
           className="mobile-close icon-button"
@@ -180,168 +144,140 @@ export default function Layout() {
         >
           <X />
         </button>
-        <div className="workspace-label">
-          {parentWorkspace
-            ? "PARENT PORTAL"
-            : studentWorkspace
-              ? "STUDENT PORTAL"
-              : teacherWorkspace
-                ? "TEACHER WORKSPACE"
-                : schoolWorkspace
-                  ? "SCHOOL WORKSPACE"
-                  : "PLATFORM WORKSPACE"}
-        </div>
+        <div className="workspace-label">{roles[user.role]}</div>
         <nav aria-label="Main navigation">
-          {schoolWorkspace ? (
-            schoolLinks.map(({ path, label, icon: Icon }) => (
-              <NavLink
-                key={path}
-                end={
-                  ![
-                    "/students",
-                    "/guardians",
-                    "/finance",
-                    "/examinations",
-                    "/report-cards",
-                    "/fees",
-                  ].includes(path)
-                }
-                to={`${workspaceBase}${path}`}
-                onClick={() => setOpen(false)}
-              >
-                <Icon size={20} />
-                {label}
-              </NavLink>
-            ))
-          ) : (
-            <>
-              <NavLink end to="/" onClick={() => setOpen(false)}>
-                <LayoutDashboard size={20} />
-                Overview
-              </NavLink>
-              <NavLink to="/schools" onClick={() => setOpen(false)}>
-                <School size={20} />
-                Schools
-              </NavLink>
-              <NavLink to="/backups" onClick={() => setOpen(false)}>
-                <ShieldCheck size={20} />
-                Backup & Recovery
-              </NavLink>
-            </>
-          )}
+          <NavLink
+            className="modules-nav"
+            to={home}
+            onClick={() => setOpen(false)}
+          >
+            <LayoutGrid size={20} />
+            Modules
+          </NavLink>
+          {groups.map((group) => (
+            <details
+              className="nav-group"
+              key={group}
+              open={
+                modules.some(
+                  (m) => m.group === group && current?.path === m.path,
+                ) && location.pathname !== home
+              }
+            >
+              <summary>
+                {group}
+                <ChevronRight size={14} />
+              </summary>
+              {modules
+                .filter((m) => m.group === group)
+                .map((m) => (
+                  <NavLink
+                    key={m.path}
+                    to={m.path}
+                    end
+                    onClick={() => setOpen(false)}
+                  >
+                    {m.label}
+                  </NavLink>
+                ))}
+            </details>
+          ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="access-card">
-            <ShieldCheck size={22} />
-            <strong>
-              {parentWorkspace
-                ? "Parent / guardian access"
-                : studentWorkspace
-                  ? "Student access"
-                  : teacherWorkspace
-                    ? "Teaching staff access"
-                    : schoolWorkspace
-                      ? "School Administrator"
-                      : "Super Admin access"}
-            </strong>
-            <p>
-              {parentWorkspace
-                ? "Your verified children's school records."
-                : "Your central workspace for school operations."}
-            </p>
-          </div>
+          <p className="sidebar-user">
+            {user.name}
+            <small>{roles[user.role]}</small>
+          </p>
           <button className="logout" onClick={signOut} disabled={busy}>
             <LogOut size={18} />
-            {busy ? "Signing out…" : "Sign out"}
+            {busy ? "Signing out..." : "Sign out"}
           </button>
           {error && (
             <p className="sidebar-error" role="alert">
               {error}
             </p>
           )}
-          <div className="sidebar-footer">Developed by Dev_Bigi</div>
+          <div className="sidebar-footer">
+            <PoweredBy />
+          </div>
         </div>
       </aside>
-      <div className="main-shell">
+      <div className="main-shell" inert={mobile && open}>
         <header className="topbar">
           <div className="breadcrumb">
             <button
               className="mobile-toggle icon-button"
+              ref={toggleRef}
+              aria-expanded={mobile && open}
+              aria-controls="workspace-navigation"
               aria-label="Open navigation"
               onClick={() => setOpen(true)}
             >
               <Menu />
             </button>
-            <span>Workspace</span>
+            <span>{roles[user.role]}</span>
             <span className="slash">/</span>
             <strong>
-              {parentWorkspace
-                ? "Parent portal"
-                : studentWorkspace || teacherWorkspace
-                  ? schoolLinks.find(
-                      (link) =>
-                        `${workspaceBase}${link.path}` === location.pathname,
-                    )?.label ||
-                    (studentWorkspace ? "Student portal" : "Teacher workspace")
-                  : schoolWorkspace
-                    ? schoolLinks.find(
-                        (link) =>
-                          `/school${link.path}` === location.pathname ||
-                          ([
-                            "/students",
-                            "/guardians",
-                            "/finance",
-                            "/examinations",
-                          ].includes(link.path) &&
-                            location.pathname.startsWith(
-                              `/school${link.path}/`,
-                            )),
-                      )?.label || "Overview"
-                    : location.pathname === "/schools"
-                      ? "Schools"
-                      : location.pathname === "/backups"
-                        ? "Backup & Recovery"
-                        : "Overview"}
+              {location.pathname === home
+                ? "Modules"
+                : current?.label || "Workspace"}
             </strong>
           </div>
-          <div className="account">
-            <div className="account-text">
-              <strong>{user.name}</strong>
-              <span>
-                {parentWorkspace
-                  ? "Parent / guardian"
-                  : studentWorkspace
-                    ? "Student"
-                    : teacherWorkspace
-                      ? "Teacher"
-                      : schoolWorkspace
-                        ? "School Administrator"
-                        : "Super Administrator"}
-              </span>
-            </div>
-            <span className="avatar">
+          <GlobalSearch
+            key={`${user.id || user._id}:${user.schoolId || ""}:${user.role}`}
+          />
+          <div className="workspace-controls">
+            <span
+              className={
+                "license-pill " +
+                (status?.readOnly ? "restricted" : status?.state || "checking")
+              }
+              title={
+                status?.license
+                  ? "Expires " +
+                    new Date(status.license.expiresAt).toLocaleDateString(
+                      "en-NG",
+                      { timeZone: "Africa/Lagos" },
+                    )
+                  : "License permissions are enforced by the server"
+              }
+            >
+              License: {status?.state || "checking"}
+            </span>
+            <ThemeControl />
+            <span className="avatar" aria-label={user.name}>
               {user.name.slice(0, 1).toUpperCase()}
             </span>
           </div>
         </header>
-        <main>
-          {["/school", "/teacher", "/student/dashboard"].includes(
-            location.pathname.replace(/\/$/, ""),
-          ) &&
-            schoolWorkspace &&
-            !parentWorkspace && (
-              <NoticeNotifications
-                base={`/${user.role === "school_admin" ? "school" : user.role}/announcements`}
-                to={`${workspaceBase}/announcements`}
-              />
+        <div className="workspace-content" ref={contentRef}>
+          <main>
+            <WorkspaceWelcome />
+            {location.pathname !== home && (
+              <Link className="back-to-modules no-print" to={home}>
+                <ArrowLeft size={16} />
+                Back to Modules
+              </Link>
             )}
-          <Outlet />
-        </main>
-        <footer className="main-footer">
-          <span>{school?.name || "School Management"}</span>
-          <span>Developed by Dev_Bigi</span>
-        </footer>
+            <LicenseNotice />
+            {notices && location.pathname === home && (
+              <NoticeNotifications base={notices} to={notices} />
+            )}
+            <Outlet />
+          </main>
+          <footer className="main-footer">
+            <span>{school?.name || brand.productName}</span>
+            <PoweredBy />
+          </footer>
+        </div>
       </div>
     </div>
+  );
+}
+export default function Layout() {
+  return (
+    <WorkspaceLicenseProvider>
+      <Shell />
+    </WorkspaceLicenseProvider>
   );
 }

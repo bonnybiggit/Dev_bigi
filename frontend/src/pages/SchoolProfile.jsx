@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+const LocationFields = lazy(() => import("../components/LocationFields"));
 import { Save, School } from "lucide-react";
 import { api } from "../lib/api";
 import { configurationError, schoolTypes } from "../lib/academicConfiguration";
@@ -148,7 +149,9 @@ export default function SchoolProfile() {
           </div>
           <form className="profile-form" onSubmit={save}>
             <ConfigurationFields
-              fields={fields}
+              fields={fields.filter(
+                (field) => !["address", "city", "country"].includes(field.name),
+              )}
               values={profile}
               onChange={(event) =>
                 setProfile({
@@ -157,6 +160,9 @@ export default function SchoolProfile() {
                 })
               }
             />
+            <Suspense fallback={<p>Loading offline address fields...</p>}>
+              <LocationFields value={profile} onChange={setProfile} />
+            </Suspense>
             <div className="button-row">
               <button className="btn primary" disabled={busy}>
                 <Save size={18} />

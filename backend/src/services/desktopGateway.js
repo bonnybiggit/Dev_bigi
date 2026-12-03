@@ -2,6 +2,7 @@ import express from "express";
 import helmet from "helmet";
 import { timingSafeEqual } from "node:crypto";
 import path from "node:path";
+import brand from "../../../branding/brand.json" with { type: "json" };
 
 export function desktopGateway({ origin, token, frontend, api, lan = false }) {
   const app = express();
@@ -19,7 +20,7 @@ export function desktopGateway({ origin, token, frontend, api, lan = false }) {
           )))
     )
       return res.status(403).json({
-        message: "This local service is restricted to the desktop preview.",
+        message: `This local service is restricted to the ${brand.productName} desktop application.`,
       });
     if (req.get("origin") && req.get("origin") !== origin)
       return res.status(403).json({ message: "Untrusted request origin." });

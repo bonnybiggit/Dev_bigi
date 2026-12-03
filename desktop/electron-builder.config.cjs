@@ -1,11 +1,15 @@
 const path = require("node:path");
+const brand = require("../branding/brand.json");
 module.exports = {
-  appId: "org.schoolmanagement.desktop.preview",
-  productName: "School Management Desktop Preview",
-  executableName: "School Management Desktop Preview",
-  // NSIS treats the exact setup.exe filename as a compatibility-shim warning.
-  // Compile under this name, then give the finished artifact its requested name.
-  artifactName: "SchoolDesktopPreviewInstaller.exe",
+  appId: brand.compatibility.appId,
+  productName: brand.productName,
+  executableName: brand.productName,
+  copyright: `Copyright © ${brand.companyName}`,
+  extraMetadata: {
+    author: { name: brand.companyName },
+    description: `${brand.productName} school management by ${brand.companyName}`,
+  },
+  artifactName: `${brand.productName}.exe`,
   directories: {
     output: path.resolve(__dirname, "../release"),
     buildResources: path.join(__dirname, "installer"),
@@ -17,6 +21,8 @@ module.exports = {
   forceCodeSigning: false,
   files: [
     "desktop/**/*",
+    "branding/**/*",
+    "shared/**/*",
     "backend/**/*",
     "frontend/dist/**/*",
     "package.json",
@@ -29,10 +35,13 @@ module.exports = {
   ],
   asarUnpack: ["**/*.node", "**/prebuilds/**/*"],
   win: {
+    publisherName: brand.companyName,
     target: [{ target: "nsis", arch: ["x64"] }],
-    signAndEditExecutable: false,
+    icon: path.join(__dirname, "../branding/icon.ico"),
+    signAndEditExecutable: true,
   },
   nsis: {
+    uninstallDisplayName: brand.productName,
     oneClick: false,
     perMachine: false,
     allowElevation: false,
@@ -41,7 +50,9 @@ module.exports = {
     runAfterFinish: false,
     createDesktopShortcut: true,
     createStartMenuShortcut: true,
-    shortcutName: "School Desktop Preview",
+    shortcutName: brand.productName,
+    installerIcon: path.join(__dirname, "../branding/icon.ico"),
+    uninstallerIcon: path.join(__dirname, "../branding/icon.ico"),
     include: path.join(__dirname, "installer", "preserve-data.nsh"),
   },
   publish: null,

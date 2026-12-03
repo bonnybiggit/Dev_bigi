@@ -1,4 +1,4 @@
-import { GraduationCap } from "lucide-react";
+import { brand, productIcon } from "../lib/branding";
 import { SchoolLogo, SchoolContact } from "./SchoolIdentity";
 export default function Brand({ school }) {
   return (
@@ -7,13 +7,13 @@ export default function Brand({ school }) {
         {school?.logoUrl ? (
           <SchoolLogo school={school} />
         ) : (
-          <GraduationCap size={25} />
+          <img src={productIcon} alt="" className="product-mark" />
         )}
       </span>
       <div>
-        {school?.name || "School Management"}
+        {school?.name || brand.productName}
         <div className="brand-subtitle">
-          {school ? <SchoolContact school={school} /> : "SCHOOL MANAGEMENT"}
+          {school ? <SchoolContact school={school} /> : brand.companyName}
         </div>
       </div>
     </div>

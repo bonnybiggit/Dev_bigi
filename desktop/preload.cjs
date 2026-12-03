@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld(
   Object.freeze({
     isDesktop: true,
     status: () => ipcRenderer.invoke("preview:status"),
+    consentLocation: () => ipcRenderer.invoke("preview:location-consent"),
+    endLocation: () => ipcRenderer.invoke("preview:location-end"),
     retry: () => ipcRenderer.invoke("preview:retry"),
     chooseMongo: () => ipcRenderer.invoke("preview:choose-mongo"),
     configureFirewall: () => ipcRenderer.invoke("preview:firewall"),

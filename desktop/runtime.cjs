@@ -16,6 +16,7 @@ let server,
   lanServer,
   stopBackups,
   stopCloudSync,
+  stopEmail,
   settings,
   closing = false;
 const connections = new Map();
@@ -46,6 +47,7 @@ async function shutdown() {
   try {
     const backupsDone = stopBackups?.();
     const cloudDone = stopCloudSync?.();
+    const emailDone = stopEmail?.();
     const listenersClosed = Promise.all(
       [server, lanServer].filter(Boolean).map(
         (s) =>
@@ -62,6 +64,7 @@ async function shutdown() {
     await listenersClosed;
     await backupsDone;
     await cloudDone;
+    await emailDone;
     await mongoose.disconnect();
     if (settings) await stopMongo(settings.root, settings.mongoCredentials);
     send({ type: "stopped" });
@@ -108,8 +111,34 @@ async function start(value) {
   const { createApp } = await load("app.js");
   const { BackupService } = await load("services/backups.js");
   const { desktopGateway } = await load("services/desktopGateway.js");
-  const { readCloudConfig } = await load("services/cloudProtocol.js");
+  const { readCloudConfig, cloudUrl } = await load("services/cloudProtocol.js");
   const cloud = readCloudConfig(process.env);
+  const { readCloudBackupConfig } = await load(
+    "services/cloudBackupProtocol.js",
+  );
+  const cloudBackups = readCloudBackupConfig(process.env);
+  const { readLicenseConfig } = await load("services/licenseProtocol.js");
+  const { installationId } = require("./licensing.cjs");
+  const licenses = readLicenseConfig(
+    process.env,
+    process.env.LICENSE_MODE && process.env.LICENSE_MODE !== "off"
+      ? await installationId(value.root)
+      : undefined,
+  );
+  const { readRegistrationConfig } = await load("services/email.js");
+  const registration = readRegistrationConfig(process.env);
+  if (
+    registration.SELF_REGISTRATION_ENABLED &&
+    licenses.LICENSE_MODE !== "issuer"
+  )
+    throw new Error("Self-registration requires license issuer mode.");
+  const activation = process.env.LICENSE_ACTIVATION_URL
+    ? { LICENSE_ACTIVATION_URL: cloudUrl(process.env.LICENSE_ACTIVATION_URL) }
+    : {};
+  if (cloudBackups.CLOUD_BACKUP_MODE === "vault")
+    throw new Error(
+      "The desktop school server cannot be a cloud backup vault.",
+    );
   if (cloud.CLOUD_SYNC_MODE === "receiver")
     throw new Error("The desktop school server cannot be a cloud receiver.");
   let handler;
@@ -124,6 +153,10 @@ async function start(value) {
   const origin = `http://127.0.0.1:${server.address().port}`;
   const config = {
     ...cloud,
+    ...cloudBackups,
+    ...licenses,
+    ...registration,
+    ...activation,
     NODE_ENV: "development",
     MONGODB_URI: uri,
     JWT_SECRET: value.jwt,
@@ -144,6 +177,7 @@ async function start(value) {
   });
   stopBackups = backups.start();
   stopCloudSync = api.locals.cloudSync.start();
+  stopEmail = api.locals.emailOutbox.start();
   let lan;
   if (connection.mode === "server") {
     const tls = await ensureTls(

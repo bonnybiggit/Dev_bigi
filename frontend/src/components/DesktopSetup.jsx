@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
+const LocationFields = lazy(() => import("./LocationFields"));
 import { useNavigate } from "react-router-dom";
 import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import PoweredBy from "./PoweredBy";
 
 const emptyAccount = () => ({ name: "", email: "", password: "", confirm: "" });
 function AccountFields({ title, prefix, value, onChange }) {
@@ -44,7 +46,7 @@ export default function DesktopSetup({ children }) {
     name: "",
     address: "",
     city: "",
-    country: "",
+    country: "Nigeria",
     phone: "",
     email: "",
     schoolType: "Primary",
@@ -120,7 +122,7 @@ export default function DesktopSetup({ children }) {
       setOwner(emptyAccount());
       setAdministrator(emptyAccount());
       setState("ready");
-      navigate(mode === "school" ? "/school" : "/backups", { replace: true });
+      navigate(mode === "school" ? "/school/modules" : "/backups", { replace: true });
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -168,9 +170,7 @@ export default function DesktopSetup({ children }) {
                     <legend>School identity</legend>
                     {[
                       ["name", "School name", true],
-                      ["address", "Address", false],
-                      ["city", "City", true],
-                      ["country", "Country", true],
+
                       ["phone", "School phone", false],
                       ["email", "School contact email", false],
                     ].map(([key, label, required]) => (
@@ -198,6 +198,11 @@ export default function DesktopSetup({ children }) {
                         />
                       </label>
                     ))}
+                    <Suspense
+                      fallback={<p>Loading offline address fields...</p>}
+                    >
+                      <LocationFields value={school} onChange={setSchool} />
+                    </Suspense>
                     <label>
                       School type
                       <select
@@ -240,7 +245,9 @@ export default function DesktopSetup({ children }) {
             </fieldset>
           </form>
         )}
-        <footer className="no-print">Developed by Dev_Bigi</footer>
+        <footer className="no-print">
+          <PoweredBy />
+        </footer>
       </main>
     </div>
   );

@@ -1,0 +1,13 @@
+{
+  "productName": "BigiSchool",
+  "companyName": "Bigi Technologies",
+  "contactUrl": "https://wa.me/2348168026276",
+  "navy": "#101e38",
+  "gold": "#e6b74a",
+  "compatibility": {
+    "appId": "org.schoolmanagement.desktop.preview",
+    "dataDirectory": "SchoolManagementDesktopPreview",
+    "legacyExecutableName": "School Management Desktop Preview",
+    "packageName": "school-management-desktop-preview"
+  }
+}

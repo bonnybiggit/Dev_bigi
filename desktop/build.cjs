@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
+const brand = require("../branding/brand.json");
 const root = path.resolve(__dirname, ".."),
   stage = path.join(root, ".local", "desktop-stage"),
   output = path.join(root, ".local", `desktop-package-${Date.now()}`);
@@ -40,7 +41,7 @@ function inspect(folder, prefix = "") {
 }
 try {
   if (process.platform !== "win32")
-    throw new Error("Build this Windows preview on Windows.");
+    throw new Error(`Build ${brand.productName} for Windows on Windows.`);
   const disk = fs.statfsSync(root);
   if (disk.bavail * disk.bsize < 1.5 * 1024 ** 3)
     throw new Error(
@@ -58,7 +59,7 @@ try {
     fs.readFileSync(path.join(__dirname, "package.json")),
   );
   if (!/^\d+\.\d+\.\d+$/.test(sourcePackage.version))
-    throw new Error("Invalid preview version.");
+    throw new Error("Invalid application version.");
   // Only this generated, marked staging directory is ever removed; persistent data is elsewhere.
   if (fs.existsSync(stage)) {
     const marker = path.join(stage, ".preview-stage");
@@ -89,7 +90,11 @@ try {
   fs.mkdirSync(path.join(stage, "desktop"));
   for (const name of [
     "main.cjs",
+    "branding.cjs",
     "runtime.cjs",
+    "environment.cjs",
+    "location.cjs",
+    "licensing.cjs",
     "mongo.cjs",
     "setup.cjs",
     "network.cjs",
@@ -102,6 +107,12 @@ try {
       path.join(__dirname, name),
       path.join(stage, "desktop", name),
     );
+  fs.cpSync(path.join(root, "branding"), path.join(stage, "branding"), {
+    recursive: true,
+  });
+  fs.cpSync(path.join(root, "shared"), path.join(stage, "shared"), {
+    recursive: true,
+  });
   fs.cpSync(
     path.join(root, "frontend", "dist"),
     path.join(stage, "frontend", "dist"),
@@ -142,7 +153,16 @@ try {
     ).version;
   fs.writeFileSync(
     path.join(stage, "package.json"),
-    JSON.stringify({ ...sourcePackage, dependencies }, null, 2),
+    JSON.stringify(
+      {
+        ...sourcePackage,
+        author: { name: brand.companyName },
+        description: `${brand.productName} school management`,
+        dependencies,
+      },
+      null,
+      2,
+    ),
   );
   const npmCli = path.join(
     path.dirname(process.execPath),
@@ -205,23 +225,20 @@ try {
     "--publish",
     "never",
   ]);
-  const setup = path.join(root, "release", "setup.exe");
+  const installerFilename = `${brand.productName}.exe`;
+  const setup = path.join(root, "release", installerFilename);
   fs.mkdirSync(path.dirname(setup), { recursive: true });
-  fs.copyFileSync(
-    path.join(output, "SchoolDesktopPreviewInstaller.exe"),
-    `${setup}.next`,
-  );
+  fs.copyFileSync(path.join(output, installerFilename), `${setup}.next`);
   fs.renameSync(`${setup}.next`, setup);
-  const blockmap = path.join(
-    output,
-    "SchoolDesktopPreviewInstaller.exe.blockmap",
-  );
+  const blockmap = path.join(output, `${installerFilename}.blockmap`);
   if (fs.existsSync(blockmap)) fs.copyFileSync(blockmap, `${setup}.blockmap`);
   fs.writeFileSync(
-    path.join(root, "release", "setup.exe.sha256"),
-    `${createHash("sha256").update(fs.readFileSync(setup)).digest("hex")}  setup.exe\n`,
+    `${setup}.sha256`,
+    `${createHash("sha256").update(fs.readFileSync(setup)).digest("hex")}  ${installerFilename}\n`,
   );
-  console.log("Desktop preview installer created: release/setup.exe");
+  console.log(
+    `${brand.productName} installer created: release/${installerFilename}`,
+  );
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

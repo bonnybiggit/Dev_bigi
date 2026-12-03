@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
+const LocationFields = lazy(() => import("./LocationFields"));
 import Modal from "./Modal";
 import { api, errorMessage } from "../lib/api";
 const blank = {
@@ -57,32 +58,13 @@ export default function SchoolForm({ onClose, onCreated }) {
           required
           placeholder="e.g. Bright Future International School"
         />
-        <div className="form-grid">
-          <div>
-            <label htmlFor="city">City</label>
-            <input
-              id="city"
-              name="city"
-              value={values.city}
-              onChange={change}
-              minLength={2}
-              maxLength={80}
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="country">Country</label>
-            <input
-              id="country"
-              name="country"
-              value={values.country}
-              onChange={change}
-              minLength={2}
-              maxLength={80}
-              required
-            />
-          </div>
-        </div>
+        <Suspense fallback={<p>Loading offline address fields...</p>}>
+          <LocationFields
+            value={values}
+            onChange={setValues}
+            includeAddress={false}
+          />
+        </Suspense>
         <label htmlFor="schoolType">School type</label>
         <select
           id="schoolType"

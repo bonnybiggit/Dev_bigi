@@ -9,6 +9,7 @@ try {
   await initializeDatabase();
   const app = createApp(config);
   const stopBackups = app.locals.backups?.start();
+  const stopEmail = app.locals.emailOutbox.start();
   const stopCloudSync = app.locals.cloudSync.start();
   const server = app.listen(config.PORT, () =>
     console.log(`API listening on port ${config.PORT}`),
@@ -17,9 +18,11 @@ try {
     process.on(signal, () => {
       const backupsStopped = stopBackups?.();
       const cloudStopped = stopCloudSync();
+      const emailStopped = stopEmail();
       server.close(async () => {
         await backupsStopped;
         await cloudStopped;
+        await emailStopped;
         await mongoose.disconnect();
         process.exit(0);
       });

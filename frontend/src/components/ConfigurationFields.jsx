@@ -1,3 +1,4 @@
+import AddressAssist from "./AddressAssist";
 export default function ConfigurationFields({ fields, values, onChange }) {
   return (
     <div className="configuration-fields">
@@ -63,6 +64,14 @@ export default function ConfigurationFields({ fields, values, onChange }) {
             </>
           )}
           {field.help && <p className="field-help">{field.help}</p>}
+          {field.name === "address" && (
+            <AddressAssist
+              value={values[field.name]}
+              onApply={(value) =>
+                onChange({ target: { name: field.name, value } })
+              }
+            />
+          )}
         </div>
       ))}
     </div>

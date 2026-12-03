@@ -6,6 +6,7 @@ import { Student } from "../models/Student.js";
 import { Guardian } from "../models/Guardian.js";
 import { teacherAccess } from "../services/teacherAccess.js";
 import { assertReplicaFresh } from "../services/cloudSync.js";
+import { enforceSchoolLicense } from "../services/licenses.js";
 export const authenticate = (config) => async (req, res, next) => {
   try {
     const claims = jwt.verify(
@@ -20,11 +21,9 @@ export const authenticate = (config) => async (req, res, next) => {
       config.CLOUD_SYNC_MODE === "receiver" &&
       !["parent", "student"].includes(user.role)
     )
-      return res
-        .status(403)
-        .json({
-          message: "Remote access is restricted to parents and students.",
-        });
+      return res.status(403).json({
+        message: "Remote access is restricted to parents and students.",
+      });
     if (user.role !== "super_admin") {
       const school = await School.findById(user.schoolId);
       if (!school || school.status !== "active")
@@ -70,6 +69,7 @@ export const authenticate = (config) => async (req, res, next) => {
       req.teacher = staff;
       req.teacherAccess = await teacherAccess(staff, user.schoolId);
     }
+    await enforceSchoolLicense(config, req);
     next();
   } catch (error) {
     if (error instanceof jwt.JsonWebTokenError || error.name === "CastError")

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import { locationShape, validateLocation } from "../validation/location.js";
 import { School } from "../models/School.js";
 import { User } from "../models/User.js";
 import {
@@ -14,6 +15,7 @@ import { fail } from "../services/schoolConfiguration.js";
 const text = (max) => z.string().trim().min(2).max(max);
 const registration = z
   .object({
+    ...locationShape,
     name: text(160),
     city: text(80),
     country: text(80),
@@ -25,7 +27,8 @@ const registration = z
       "Other",
     ]),
   })
-  .strict();
+  .strict()
+  .superRefine(validateLocation);
 export function schoolRoutes(config) {
   const router = Router();
   router.use(
@@ -79,18 +82,16 @@ export function schoolRoutes(config) {
           { new: true, session },
         );
         if (!school) return;
-        await mongoose.connection.db
-          .collection("_tenantBackupAudit")
-          .insertOne(
-            {
-              schoolId: school._id,
-              actorId: req.user._id,
-              action: "backup_owner_assigned",
-              ownerId: owner._id,
-              createdAt: new Date(),
-            },
-            { session },
-          );
+        await mongoose.connection.db.collection("_tenantBackupAudit").insertOne(
+          {
+            schoolId: school._id,
+            actorId: req.user._id,
+            action: "backup_owner_assigned",
+            ownerId: owner._id,
+            createdAt: new Date(),
+          },
+          { session },
+        );
       });
     } finally {
       await session.endSession();

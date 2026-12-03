@@ -4,6 +4,7 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 const { spawn, spawnSync } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
+const { installedExecutable, releaseInstaller } = require("./branding.cjs");
 const resume = process.argv
   .find((v) => v.startsWith("--resume-run="))
   ?.slice(13);
@@ -13,8 +14,8 @@ const root = path.resolve(__dirname, ".."),
   run = path.join(root, ".local", resume || `desktop-drill-${Date.now()}`),
   install = path.join(run, "application"),
   data = path.join(run, "persistent"),
-  setup = path.join(root, "release", "setup.exe"),
-  executable = path.join(install, "School Management Desktop Preview.exe");
+  setup = releaseInstaller(root);
+const executable = () => installedExecutable(install);
 const password = randomBytes(24).toString("hex"),
   passphrase = randomBytes(32).toString("hex");
 const checks = [];
@@ -30,7 +31,7 @@ function installed() {
     timeout: 180000,
   });
   assert.equal(result.status, 0, "NSIS installation failed");
-  assert(fs.existsSync(executable));
+  assert(fs.existsSync(executable()));
 }
 async function cdp(method, params = {}) {
   const id = ++nextId;
@@ -68,7 +69,7 @@ async function launch() {
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   child = spawn(
-    executable,
+    executable(),
     [
       "--preview-verify",
       "--preview-standalone",
@@ -138,7 +139,7 @@ async function login(school = false) {
   assert.equal(process.platform, "win32");
   fs.mkdirSync(run, { recursive: true });
   if (!resume) installed();
-  assert(fs.existsSync(executable));
+  assert(fs.existsSync(executable()));
   checks.push("NSIS silent installation");
   console.log("Installed; opening bundled application.");
   await launch();
@@ -282,8 +283,11 @@ async function login(school = false) {
     timeout: 180000,
   });
   assert.equal(removed.status, 0, "NSIS uninstall failed");
-  for (let i = 0; i < 120 && fs.existsSync(executable); i++) await pause(500);
-  assert(!fs.existsSync(executable), "Uninstall did not remove program files");
+  for (let i = 0; i < 120 && fs.existsSync(executable()); i++) await pause(500);
+  assert(
+    !fs.existsSync(executable()),
+    "Uninstall did not remove program files",
+  );
   assert(fs.existsSync(archive));
   assert(fs.existsSync(path.join(data, "mongodb", "data", "WiredTiger")));
   assert.equal(

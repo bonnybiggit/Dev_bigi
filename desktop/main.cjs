@@ -7,12 +7,20 @@ const {
   dialog,
   safeStorage,
   Menu,
+  shell,
 } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { randomBytes } = require("node:crypto");
 const http = require("node:http");
+const { childEnvironment } = require("./environment.cjs");
+const { locationPermission } = require("./location.cjs");
+const locationConsent = locationPermission();
+const { brand, openCompanyContact, iconFileUrl } = require("./branding.cjs");
+app.setName(brand.productName);
+if (process.platform === "win32")
+  app.setAppUserModelId(brand.compatibility.appId);
 const { findMongod } = require("./mongo.cjs");
 const {
   ensureMongo,
@@ -36,7 +44,7 @@ const root = path.resolve(
   supplied ||
     path.join(
       process.env.LOCALAPPDATA || app.getPath("appData"),
-      "SchoolManagementDesktopPreview",
+      brand.compatibility.dataDirectory,
     ),
 );
 if (
@@ -63,7 +71,11 @@ let window,
   child,
   origin = "",
   token = "",
-  state = { message: "Starting your school installation...", error: false },
+  state = {
+    message: "Starting your school installation...",
+    error: false,
+    branding: brand,
+  },
   settings,
   starting = false,
   quitting = false,
@@ -92,6 +104,7 @@ function broadcast(message, error = false) {
     version: app.getVersion(),
     connection: settings?.connection || { mode: "standalone" },
     lan: lanInfo,
+    branding: brand,
   };
   log(message);
   if (window && !window.isDestroyed())
@@ -108,7 +121,7 @@ function sender(event) {
 function readSettings() {
   if (!safeStorage.isEncryptionAvailable())
     throw new Error(
-      "Windows user-key protection is unavailable. The preview will not store unprotected signing secrets.",
+      `Windows user-key protection is unavailable. ${brand.productName} will not store unprotected signing secrets.`,
     );
   if (fs.existsSync(configFile)) {
     const value = JSON.parse(fs.readFileSync(configFile, "utf8"));
@@ -144,29 +157,6 @@ function readSettings() {
     mode: 0o600,
   });
   return value;
-}
-function childEnvironment() {
-  const env = {};
-  for (const key of [
-    "SystemRoot",
-    "WINDIR",
-    "PATH",
-    "PATHEXT",
-    "COMSPEC",
-    "TEMP",
-    "TMP",
-    "USERPROFILE",
-    "LOCALAPPDATA",
-    "APPDATA",
-    "ProgramFiles",
-    "ProgramFiles(x86)",
-    "NUMBER_OF_PROCESSORS",
-    "CLOUD_SYNC_MODE",
-    "CLOUD_SYNC_URL",
-    "CLOUD_SYNC_PEERS",
-  ])
-    if (process.env[key]) env[key] = process.env[key];
-  return env;
 }
 async function stopChild() {
   if (!child) return;
@@ -441,10 +431,19 @@ if (!app.requestSingleInstanceLock()) {
           );
         callback(-3);
       });
-      ses.setPermissionRequestHandler((_contents, _permission, callback) =>
-        callback(false),
+      ses.setPermissionRequestHandler(
+        (contents, permission, callback, details) =>
+          callback(
+            locationConsent.allows(
+              contents,
+              permission,
+              details.requestingUrl || contents.getURL(),
+            ),
+          ),
       );
-      ses.setPermissionCheckHandler(() => false);
+      ses.setPermissionCheckHandler((contents, permission, requestingOrigin) =>
+        locationConsent.allows(contents, permission, requestingOrigin),
+      );
       ses.webRequest.onBeforeRequest(
         { urls: ["<all_urls>"] },
         (details, callback) => {
@@ -452,6 +451,7 @@ if (!app.requestSingleInstanceLock()) {
           const local = origin && new URL(url).origin === origin;
           const boot =
             url === bootURL ||
+            url === iconFileUrl ||
             url === pathToFileURL(path.join(__dirname, "boot.js")).href;
           callback({ cancel: !local && !boot && !url.startsWith("devtools:") });
         },
@@ -474,7 +474,8 @@ if (!app.requestSingleInstanceLock()) {
         }
       });
       window = new BrowserWindow({
-        title: "School Management Desktop Preview",
+        title: brand.productName,
+        icon: path.join(__dirname, "../branding/icon.ico"),
         width: 1280,
         height: 900,
         minWidth: 760,
@@ -491,7 +492,14 @@ if (!app.requestSingleInstanceLock()) {
           backgroundThrottling: !verify,
         },
       });
-      window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      const trustedPage = () => {
+        const url = window.webContents.getURL();
+        return url === bootURL || (origin && new URL(url).origin === origin);
+      };
+      window.webContents.setWindowOpenHandler(({ url }) => {
+        if (trustedPage()) openCompanyContact(url, shell);
+        return { action: "deny" };
+      });
       window.webContents.on(
         "did-fail-load",
         (_event, code, _description, _url, mainFrame) => {
@@ -510,6 +518,12 @@ if (!app.requestSingleInstanceLock()) {
         },
       );
       window.webContents.on("will-navigate", (event, url) => {
+        locationConsent.clear();
+        if (url === brand.contactUrl) {
+          event.preventDefault();
+          if (trustedPage()) openCompanyContact(url, shell);
+          return;
+        }
         if (!(url === bootURL || (origin && new URL(url).origin === origin)))
           event.preventDefault();
       });
@@ -519,6 +533,33 @@ if (!app.requestSingleInstanceLock()) {
       ipcMain.handle("preview:status", (event) => {
         sender(event);
         return state;
+      });
+      ipcMain.handle("preview:location-consent", async (event) => {
+        sender(event);
+        if (!origin || new URL(event.senderFrame.url).origin !== origin)
+          return false;
+        const response = await dialog.showMessageBox(window, {
+          type: "question",
+          title: `${brand.productName} location consent`,
+          message: "Allow a one-time approximate location request?",
+          detail:
+            "Your device/browser provider may use network services. BigiSchool matches a nearby council offline and does not save coordinates. Review the suggestion before applying it.",
+          buttons: ["Allow once", "Cancel"],
+          defaultId: 1,
+          cancelId: 1,
+          noLink: true,
+        });
+        if (
+          response.response !== 0 ||
+          new URL(window.webContents.getURL()).origin !== origin
+        )
+          return false;
+        locationConsent.grant(window.webContents, origin);
+        return true;
+      });
+      ipcMain.handle("preview:location-end", (event) => {
+        sender(event);
+        locationConsent.clear();
       });
       ipcMain.handle("preview:firewall", async (event, remove) => {
         sender(event);
@@ -649,7 +690,7 @@ if (!app.requestSingleInstanceLock()) {
     })
     .catch((error) => {
       log(error.message);
-      dialog.showErrorBox("Desktop preview startup failed", error.message);
+      dialog.showErrorBox(`${brand.productName} startup failed`, error.message);
       app.quit();
     });
   app.on("window-all-closed", () => app.quit());

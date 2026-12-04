@@ -9,6 +9,8 @@ const { spawn, spawnSync } = require("node:child_process");
 const { pathToFileURL } = require("node:url");
 const { X509Certificate } = require("node:crypto");
 const { installedExecutable, releaseInstaller } = require("./branding.cjs");
+const { requireDisposableWindows, uninstallSynchronously } = require("./verification-safety.cjs");
+requireDisposableWindows();
 const resume = process.argv
   .find((v) => v.startsWith("--resume-run="))
   ?.slice(13);
@@ -152,6 +154,21 @@ class Desktop {
       await pause(500);
     }
     throw new Error("Workspace did not load " + origin);
+  }
+  async waitText(text) {
+    let body = "";
+    for (let i = 0; i < 180; i++) {
+      try {
+        body = await this.evaluate("document.body?.innerText || ''");
+        if (body.includes(text)) return;
+      } catch {
+        // A reconnect may replace the renderer context.
+      }
+      await pause(250);
+    }
+    throw new Error(
+      `Client did not show "${text}". Last page: ${body.slice(0, 1600)}`,
+    );
   }
   async configure(connection) {
     if ((await this.evaluate("location.href")) !== bootURL)
@@ -425,12 +442,7 @@ function browser(origin, ca) {
   checks.push(
     "graceful shutdown closes HTTPS, idle TLS preconnects and desktop MongoDB",
   );
-  await pause(7000);
-  assert(
-    (await client.evaluate("document.body.innerText")).includes(
-      "Server connection lost",
-    ),
-  );
+  await client.waitText("Server connection lost");
   const restarted = new Desktop(mainData, 9340);
   await restarted.launch();
   for (let i = 0; i < 120; i++) {
@@ -442,12 +454,7 @@ function browser(origin, ca) {
     await pause(500);
   }
   assert.equal((await a.request("/api/auth/me")).status, 200);
-  await pause(7000);
-  assert(
-    (await client.evaluate("document.body.innerText")).includes(
-      "Server connection restored",
-    ),
-  );
+  await client.waitText("Server connection restored");
   checks.push(
     "server restart preserves LAN sessions and database records; the client detects loss and recovery",
   );
@@ -490,14 +497,8 @@ function browser(origin, ca) {
   const uninstaller = fs
     .readdirSync(install)
     .find((n) => /^Uninstall.*\.exe$/i.test(n));
-  assert.equal(
-    spawnSync(path.join(install, uninstaller), ["/S"], {
-      windowsHide: true,
-      windowsVerbatimArguments: true,
-      timeout: 180000,
-    }).status,
-    0,
-  );
+  assert(uninstaller, "NSIS uninstaller missing");
+  uninstallSynchronously(install);
   fs.writeFileSync(
     path.join(run, "result.json"),
     JSON.stringify(

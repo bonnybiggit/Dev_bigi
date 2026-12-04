@@ -7,6 +7,7 @@ import { objectId } from "../validation/academic.js";
 import { schoolBranding } from "../services/branding.js";
 import { fail } from "../services/schoolConfiguration.js";
 import { assertReplicaFresh } from "../services/cloudSync.js";
+import { schoolCodeInput } from "../services/licenseProtocol.js";
 
 export function brandingRoutes(config = {}) {
   const router = Router();
@@ -24,12 +25,17 @@ export function brandingRoutes(config = {}) {
   });
   // Deliberately public identity only: required before authentication on school login pages.
   router.get("/schools/:schoolId", async (req, res) => {
-    await assertReplicaFresh(config, objectId.parse(req.params.schoolId));
+    const identity = z
+      .union([objectId, schoolCodeInput])
+      .parse(req.params.schoolId);
     const school = await School.findOne({
-      _id: objectId.parse(req.params.schoolId),
+      ...(identity.startsWith("SCH-")
+        ? { schoolCode: identity }
+        : { _id: identity }),
       status: "active",
     });
     if (!school) fail(404, "School branding not found.");
+    await assertReplicaFresh(config, String(school._id));
     res.json({ school: schoolBranding(school) });
   });
   router.get("/schools/:schoolId/logos/:logoId", async (req, res) => {

@@ -5,6 +5,8 @@ const assert = require("node:assert/strict");
 const { spawn, spawnSync } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const { installedExecutable, releaseInstaller } = require("./branding.cjs");
+const { requireDisposableWindows, uninstallSynchronously } = require("./verification-safety.cjs");
+requireDisposableWindows();
 const resume = process.argv
   .find((v) => v.startsWith("--resume-run="))
   ?.slice(13);
@@ -277,12 +279,7 @@ async function login(school = false) {
     .readdirSync(install)
     .find((name) => /^Uninstall.*\.exe$/i.test(name));
   assert(uninstaller, "NSIS uninstaller missing");
-  const removed = spawnSync(path.join(install, uninstaller), ["/S"], {
-    windowsHide: true,
-    windowsVerbatimArguments: true,
-    timeout: 180000,
-  });
-  assert.equal(removed.status, 0, "NSIS uninstall failed");
+  uninstallSynchronously(install);
   for (let i = 0; i < 120 && fs.existsSync(executable()); i++) await pause(500);
   assert(
     !fs.existsSync(executable()),

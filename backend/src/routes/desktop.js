@@ -45,12 +45,18 @@ export function desktopRoutes(config) {
       School.countDocuments(),
     ]);
     res.json({
+      customerOnboarding: true,
       setupRequired: !installation && users === 0 && schools === 0,
       locked: !installation && users === 0 && schools > 0,
     });
   });
   router.post("/setup", async (req, res) => {
     const body = input.parse(req.body);
+    if (body.mode !== "recovery")
+      fail(
+        403,
+        "New schools must register and verify their email through customer onboarding.",
+      );
     const db = mongoose.connection.db;
     const ownerHash = await bcrypt.hash(body.owner.password, 12);
     const adminHash =

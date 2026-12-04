@@ -8,10 +8,18 @@ export default function useLoginSchool(enabled = true) {
   const [schoolId, setSchoolId] = useState(params.get("school") || "");
   const [result, setResult] = useState(null);
   useEffect(() => {
-    if (!enabled || !/^[a-f\d]{24}$/i.test(schoolId)) return;
+    if (
+      !enabled ||
+      !/^(?:[a-f\d]{24}|SCH-[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12})$/i.test(
+        schoolId,
+      )
+    )
+      return;
     let live = true;
     api
-      .get(`/branding/schools/${schoolId}`)
+      .get(
+        `/branding/schools/${schoolId.toUpperCase().startsWith("SCH-") ? schoolId.toUpperCase() : schoolId}`,
+      )
       .then(({ data }) => {
         if (live) setResult({ id: schoolId, school: data.school });
       })

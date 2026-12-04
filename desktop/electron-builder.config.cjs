@@ -35,7 +35,7 @@ module.exports = {
   ],
   asarUnpack: ["**/*.node", "**/prebuilds/**/*"],
   win: {
-    publisherName: brand.companyName,
+    signtoolOptions: { publisherName: brand.companyName },
     target: [{ target: "nsis", arch: ["x64"] }],
     icon: path.join(__dirname, "../branding/icon.ico"),
     signAndEditExecutable: true,

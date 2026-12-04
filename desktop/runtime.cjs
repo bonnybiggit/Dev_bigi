@@ -79,6 +79,12 @@ async function shutdown() {
   }
 }
 async function start(value) {
+  const load = (file) =>
+    import(pathToFileURL(path.join(__dirname, "../backend/src", file)).href);
+  const { assertCustomerLicenseConfig } = await load(
+    "services/licenseProtocol.js",
+  );
+  assertCustomerLicenseConfig(process.env);
   settings = value;
   const connection = connectionInput(
     value.connection || { mode: "standalone" },
@@ -102,8 +108,6 @@ async function start(value) {
     serverSelectionTimeoutMS: 10000,
     ...authOptions(value.mongoCredentials, true),
   });
-  const load = (file) =>
-    import(pathToFileURL(path.join(__dirname, "../backend/src", file)).href);
   const { initializeDatabase } = await load("initializeDatabase.js");
   await initializeDatabase();
   const { assertLocalDatabase } = await load("services/backupPlatform.js");

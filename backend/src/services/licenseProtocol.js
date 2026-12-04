@@ -49,6 +49,16 @@ export const licensePayload = z
       });
   });
 const pem = (v) => v?.replace(/\\n/g, "\n");
+export function assertCustomerLicenseConfig(config) {
+  if (
+    config.LICENSE_MODE === "issuer" ||
+    config.LICENSE_PRIVATE_KEY ||
+    config.LICENSE_OWNER_ID
+  )
+    throw new Error(
+      "Customer desktops cannot contain commercial owner credentials or license signing keys. Configure verifier mode with the public key only.",
+    );
+}
 export function readLicenseConfig(env = process.env, installationId) {
   const mode = z
     .enum(["off", "verifier", "issuer"])

@@ -10,6 +10,7 @@ const userSchema = new mongoose.Schema(
       unique: true,
     },
     passwordHash: { type: String, required: true, select: false },
+    emailVerifiedAt: { type: Date, default: null },
     phone: { type: String, trim: true, maxlength: 30 },
     mustChangePassword: { type: Boolean, default: false },
     sessionVersion: { type: Number, default: 0, select: false },

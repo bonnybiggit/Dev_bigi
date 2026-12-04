@@ -181,7 +181,8 @@ export function publicIPv4(address) {
 export async function sendPacket(origin, packet, resolve = lookup) {
   return cloudJson(origin,"/api/cloud-sync/receive",packet,{resolve});
 }
-export async function cloudJson(origin, route, packet, {resolve=lookup,authorization,maxResponse=4096} = {}) {
+export async function cloudJson(origin, route, packet, {resolve=lookup,authorization,idempotencyKey,maxResponse=4096} = {}) {
+  if (idempotencyKey !== undefined && (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9/_-]{1,256}$/.test(idempotencyKey))) throw new Error("Invalid idempotency key.");
   const url = new URL(cloudUrl(origin));
   if (!/^\/[A-Za-z0-9/_-]+$/.test(route) || route.startsWith("//")) throw new Error("Invalid cloud API path.");
   let dnsTimer;
@@ -218,6 +219,7 @@ export async function cloudJson(origin, route, packet, {resolve=lookup,authoriza
           "Content-Type": "application/json",
           "Content-Length": Buffer.byteLength(body),
           ...(authorization ? {Authorization:authorization}:{}),
+          ...(idempotencyKey ? {"Idempotency-Key":idempotencyKey}:{}),
         },
       },
       (res) => {

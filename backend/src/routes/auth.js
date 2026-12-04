@@ -12,6 +12,7 @@ import { Guardian } from "../models/Guardian.js";
 import { objectId } from "../validation/academic.js";
 import { schoolBranding } from "../services/branding.js";
 import { assertReplicaFresh } from "../services/cloudSync.js";
+import { schoolCodeInput } from "../services/licenseProtocol.js";
 const loginSchema = z
   .object({
     email: z
@@ -20,6 +21,7 @@ const loginSchema = z
       .transform((v) => v.toLowerCase()),
     password: z.string().min(1).max(72),
     schoolId: objectId.optional(),
+    schoolCode: schoolCodeInput.optional(),
   })
   .strict();
 export function authRoutes(config) {
@@ -47,12 +49,10 @@ export function authRoutes(config) {
   });
   async function issueSession(res, user) {
     if (config.CLOUD_SYNC_MODE === "receiver" && user.mustChangePassword)
-      return res
-        .status(403)
-        .json({
-          message:
-            "Complete temporary password setup on the school LAN before remote sign-in.",
-        });
+      return res.status(403).json({
+        message:
+          "Complete temporary password setup on the school LAN before remote sign-in.",
+      });
     await assertReplicaFresh(config, user.schoolId);
     const school = user.schoolId ? await School.findById(user.schoolId) : null;
     const token = jwt.sign(
@@ -93,9 +93,15 @@ export function authRoutes(config) {
       return res.status(401).json({ message: "Invalid sign-in credentials." });
     if (["school_admin", "teacher", "parent"].includes(role)) {
       const school = await School.findById(user.schoolId);
+      if (input.schoolCode && school?.schoolCode !== input.schoolCode)
+        return res
+          .status(401)
+          .json({ message: "Invalid sign-in credentials." });
       if (!school || school.status !== "active")
         return res.status(403).json({ message: "School access is suspended." });
     }
+    if (role === "super_admin" && input.schoolCode)
+      return res.status(401).json({ message: "Invalid sign-in credentials." });
     if (
       role === "parent" &&
       !(await Guardian.exists({

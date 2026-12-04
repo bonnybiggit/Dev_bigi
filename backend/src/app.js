@@ -26,6 +26,7 @@ import { LicenseService } from "./services/licenses.js";
 import { licenseRoutes } from "./routes/licenses.js";
 import { registrationRoutes } from "./routes/registration.js";
 import { EmailOutbox } from "./services/emailOutbox.js";
+import { assertCustomerLicenseConfig } from "./services/licenseProtocol.js";
 export function createApp(
   config,
   {
@@ -35,8 +36,10 @@ export function createApp(
     cloudBackups = new CloudBackupService(config, { tenantBackups }),
     licenses = new LicenseService(config),
     emailOutbox = new EmailOutbox(config),
+    registrationTransport,
   } = {},
 ) {
+  if (config.DESKTOP_MODE === true) assertCustomerLicenseConfig(config);
   const app = express();
   app.disable("x-powered-by");
   app.locals.backups = backups;
@@ -78,6 +81,11 @@ export function createApp(
         req.path === "/cloud-sync/receive"
       ) &&
       req.path !== "/licenses/activation/exchange" &&
+      !(
+        config.LICENSE_MODE === "issuer" &&
+        !req.get("origin") &&
+        /^\/registration(?:\/(?:verify|complete))?\/?$/.test(req.path)
+      ) &&
       req.get("origin") !== config.FRONTEND_ORIGIN
     )
       return res.status(403).json({ message: "Untrusted request origin." });
@@ -116,7 +124,10 @@ export function createApp(
               "Cloud backup vault accepts only backup protocol requests.",
           }),
     );
-  app.use("/api/registration", registrationRoutes(config, licenses, emailOutbox));
+  app.use(
+    "/api/registration",
+    registrationRoutes(config, licenses, emailOutbox, registrationTransport),
+  );
   app.use("/api/auth", authRoutes(config));
   app.use("/api/search", searchRoutes(config));
   app.use("/api/licenses", licenseRoutes(config, licenses));

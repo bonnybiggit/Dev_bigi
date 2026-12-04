@@ -1,57 +1,16 @@
-import { lazy, Suspense, useEffect, useState } from "react";
-const LocationFields = lazy(() => import("./LocationFields"));
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import Register from "../pages/Register";
 import PoweredBy from "./PoweredBy";
-
-const emptyAccount = () => ({ name: "", email: "", password: "", confirm: "" });
-function AccountFields({ title, prefix, value, onChange }) {
-  return (
-    <fieldset>
-      <legend>{title}</legend>
-      {[
-        ["name", "Full name", "text"],
-        ["email", "Local sign-in email", "email"],
-        ["password", "Password (12–72 characters)", "password"],
-        ["confirm", "Confirm password", "password"],
-      ].map(([key, label, type]) => (
-        <label key={key}>
-          {label}
-          <input
-            name={`${prefix}-${key}`}
-            type={type}
-            value={value[key]}
-            required
-            minLength={type === "password" ? 12 : undefined}
-            maxLength={type === "password" ? 72 : key === "name" ? 120 : 254}
-            autoComplete={type === "password" ? "new-password" : "off"}
-            onChange={(e) => onChange({ ...value, [key]: e.target.value })}
-          />
-        </label>
-      ))}
-    </fieldset>
-  );
-}
 export default function DesktopSetup({ children }) {
   const [state, setState] = useState(
-      window.desktopPreview ? "loading" : "ready",
-    ),
-    [error, setError] = useState("");
+    window.desktopPreview ? "loading" : "ready",
+  );
   const [mode, setMode] = useState("school"),
-    [owner, setOwner] = useState(emptyAccount),
-    [administrator, setAdministrator] = useState(emptyAccount),
+    [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
-  const [school, setSchool] = useState({
-    name: "",
-    address: "",
-    city: "",
-    country: "Nigeria",
-    phone: "",
-    email: "",
-    schoolType: "Primary",
-    logoUrl: "",
-  });
   const { login } = useAuth();
   const navigate = useNavigate();
   useEffect(() => {
@@ -61,68 +20,41 @@ export default function DesktopSetup({ children }) {
       .then(({ data }) => {
         if (data.locked) {
           setError(
-            "Retained school data exists without an administrator. Use a verified backup; new registration is disabled.",
+            "Retained school data exists without an administrator. New registration is disabled; contact your provider for verified recovery.",
           );
           setState("locked");
         } else setState(data.setupRequired ? "setup" : "ready");
       })
       .catch((e) => {
-        setError(errorMessage(e));
-        setState("locked");
+        if (e.response?.status === 404) setState("ready");
+        else {
+          setError(errorMessage(e));
+          setState("locked");
+        }
       });
   }, []);
   if (state === "ready") return children;
   if (state === "loading")
     return (
-      <div className="screen-loading">
-        Opening your independent school installation...
-      </div>
+      <div className="screen-loading">Opening your school installation...</div>
     );
-  async function register(event) {
+  async function recover(event) {
     event.preventDefault();
     setError("");
-    if (
-      owner.password !== owner.confirm ||
-      (mode === "school" && administrator.password !== administrator.confirm)
-    )
+    const fields = new FormData(event.currentTarget);
+    if (fields.get("password") !== fields.get("confirmation"))
       return setError("Password confirmations must match.");
-    if (
-      mode === "school" &&
-      owner.email.toLowerCase() === administrator.email.toLowerCase()
-    )
-      return setError(
-        "Use different local sign-in email addresses for the owner and school administrator.",
-      );
     setBusy(true);
-    const account = (value) => ({
-      name: value.name,
-      email: value.email,
-      password: value.password,
-    });
     try {
-      const { data } = await api.post(
-        "/desktop/setup",
-        {
-          mode,
-          owner: account(owner),
-          ...(mode === "school"
-            ? { school, administrator: account(administrator) }
-            : {}),
-        },
-        { timeout: 0 },
-      );
-      await login(
-        {
-          email: mode === "school" ? administrator.email : owner.email,
-          password: mode === "school" ? administrator.password : owner.password,
-          ...(data.schoolId ? { schoolId: data.schoolId } : {}),
-        },
-        mode === "school",
-      );
-      setOwner(emptyAccount());
-      setAdministrator(emptyAccount());
+      const owner = {
+        name: fields.get("name"),
+        email: fields.get("email"),
+        password: fields.get("password"),
+      };
+      await api.post("/desktop/setup", { mode: "recovery", owner });
+      await login({ email: owner.email, password: owner.password });
       setState("ready");
-      navigate(mode === "school" ? "/school/modules" : "/backups", { replace: true });
+      navigate("/school-recovery", { replace: true });
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -133,117 +65,108 @@ export default function DesktopSetup({ children }) {
     <div className="desktop-setup">
       <main>
         <h1>Set up your school installation</h1>
-        <p>
-          This copy starts empty. All accounts and school details below belong
-          to you. No internet or email delivery is required.
-        </p>
         {error && (
-          <div className="alert error" role="alert">
+          <p role="alert" className="alert error">
             {error}
-          </div>
+          </p>
         )}
         {state === "setup" && (
-          <form onSubmit={register}>
-            <fieldset disabled={busy}>
-              <label>
-                Installation purpose
-                <select
-                  name="setup-mode"
-                  value={mode}
-                  onChange={(e) => setMode(e.target.value)}
-                >
-                  <option value="school">Register a new school</option>
-                  <option value="recovery">
-                    Recover an existing school from backup
-                  </option>
-                </select>
-              </label>
-              <AccountFields
-                title="Installation owner — full backups and recovery"
-                prefix="owner"
-                value={owner}
-                onChange={setOwner}
+          <>
+            <label>
+              Choose how to continue
+              <select
+                value={mode}
+                onChange={(e) => {
+                  setMode(e.target.value);
+                  setError("");
+                }}
+              >
+                <option value="school">Register a new school</option>
+                <option value="connect">Connect to an existing school</option>
+                <option value="recovery">Recover an existing school</option>
+              </select>
+            </label>
+            {mode === "school" && (
+              <Register
+                onComplete={(result) => {
+                  setState("ready");
+                  navigate("/school-login?school=" + result.schoolId, {
+                    replace: true,
+                  });
+                }}
               />
-              {mode === "school" && (
-                <>
-                  <fieldset>
-                    <legend>School identity</legend>
-                    {[
-                      ["name", "School name", true],
-
-                      ["phone", "School phone", false],
-                      ["email", "School contact email", false],
-                    ].map(([key, label, required]) => (
-                      <label key={key}>
-                        {label}
-                        <input
-                          name={`school-${key}`}
-                          type={key === "email" ? "email" : "text"}
-                          required={required}
-                          value={school[key]}
-                          maxLength={
-                            key === "address"
-                              ? 300
-                              : key === "phone"
-                                ? 30
-                                : key === "email"
-                                  ? 254
-                                  : key === "name"
-                                    ? 160
-                                    : 80
-                          }
-                          onChange={(e) =>
-                            setSchool({ ...school, [key]: e.target.value })
-                          }
-                        />
-                      </label>
-                    ))}
-                    <Suspense
-                      fallback={<p>Loading offline address fields...</p>}
-                    >
-                      <LocationFields value={school} onChange={setSchool} />
-                    </Suspense>
-                    <label>
-                      School type
-                      <select
-                        name="school-type"
-                        value={school.schoolType}
-                        onChange={(e) =>
-                          setSchool({ ...school, schoolType: e.target.value })
+            )}
+            {mode === "connect" && (
+              <section>
+                <h2>Connect to your school's Main Server</h2>
+                <p>
+                  Open Connection settings in the application menu. Choose LAN
+                  Client, enter the server HTTPS address and compare its
+                  certificate fingerprint directly with the server operator.
+                  Then sign in with your existing school administrator
+                  credentials. This creates no new school or local database.
+                </p>
+                <p>
+                  If you are replacing the school server, use recovery instead.
+                </p>
+              </section>
+            )}
+            {mode === "recovery" && (
+              <form onSubmit={recover}>
+                <h2>Recover an existing school</h2>
+                <p>
+                  Use an empty replacement installation, an encrypted
+                  .schooltenant backup, its recovery passphrase and the archived
+                  school owner's password. Your permanent school code and
+                  original accounts are retained. Cloud recovery also requires
+                  your saved recovery key and verified email.
+                </p>
+                <p>
+                  Create a temporary local recovery account below. It cannot
+                  issue commercial licenses. After recovery, use the original
+                  school administrator credentials and import a transferred
+                  license for this installation if required.
+                </p>
+                <fieldset disabled={busy}>
+                  {[
+                    ["name", "Temporary recovery account name", "text"],
+                    ["email", "Temporary recovery sign-in email", "email"],
+                    [
+                      "password",
+                      "Temporary password (12-72 characters)",
+                      "password",
+                    ],
+                    ["confirmation", "Confirm password", "password"],
+                  ].map(([name, label, type]) => (
+                    <label key={name}>
+                      {label}
+                      <input
+                        name={name}
+                        type={type}
+                        required
+                        minLength={type === "password" ? 12 : 2}
+                        maxLength={
+                          type === "password"
+                            ? 72
+                            : type === "email"
+                              ? 254
+                              : 120
                         }
-                      >
-                        {[
-                          "Nursery",
-                          "Primary",
-                          "Nursery and Primary",
-                          "Secondary",
-                          "Other",
-                        ].map((value) => (
-                          <option key={value}>{value}</option>
-                        ))}
-                      </select>
+                        autoComplete={
+                          type === "password" ? "new-password" : "off"
+                        }
+                      />
                     </label>
-                  </fieldset>
-                  <AccountFields
-                    title="School administrator — day-to-day school operations"
-                    prefix="administrator"
-                    value={administrator}
-                    onChange={setAdministrator}
-                  />
-                </>
-              )}
-              <p>
-                {mode === "school"
-                  ? "Keep both sets of credentials. The owner signs in through the Super Admin portal to download full backups; the administrator uses the school portal. Upload your school logo in School Profile after registration."
-                  : "Create a temporary owner for this empty installation, then upload and verify your encrypted backup. The restored accounts keep their original passwords."}
-              </p>
-              <button className="btn primary" disabled={busy}>
-                {busy
-                  ? "Creating your local installation..."
-                  : "Register this installation"}
-              </button>
-            </fieldset>
-          </form>
+                  ))}
+                  <button className="btn primary" disabled={busy}>
+                    {busy
+                      ? "Preparing recovery..."
+                      : "Open verified school recovery"}
+                  </button>
+                </fieldset>
+              </form>
+            )}
+          </>
         )}
         <footer className="no-print">
           <PoweredBy />

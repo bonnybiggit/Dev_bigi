@@ -39,7 +39,9 @@ export default function Login({
           email: form.get("email").trim(),
           password: form.get("password"),
           ...((schoolLogin || teacherLogin || parentLogin) && schoolId
-            ? { schoolId }
+            ? schoolLogin && schoolId.toUpperCase().startsWith("SCH-")
+              ? { schoolCode: schoolId.toUpperCase() }
+              : { schoolId }
             : {}),
         },
         schoolLogin,
@@ -133,12 +135,18 @@ export default function Login({
           <form onSubmit={submit}>
             {(schoolLogin || teacherLogin || parentLogin) && (
               <label>
-                School ID (optional for existing accounts)
+                {schoolLogin
+                  ? "Permanent school code or School ID (optional)"
+                  : "School ID (optional for existing accounts)"}
                 <input
                   value={schoolId}
                   onChange={(e) => setSchoolId(e.target.value.trim())}
-                  pattern="[a-fA-F0-9]{24}"
-                  maxLength={24}
+                  pattern={
+                    schoolLogin
+                      ? "([a-fA-F0-9]{24}|[sS][cC][hH]-[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-4[a-fA-F0-9]{3}-[89aAbB][a-fA-F0-9]{3}-[a-fA-F0-9]{12})"
+                      : "[a-fA-F0-9]{24}"
+                  }
+                  maxLength={schoolLogin ? 40 : 24}
                   autoComplete="organization"
                 />
               </label>
@@ -186,7 +194,11 @@ export default function Login({
               {busy ? "Signing in…" : "Sign in to workspace"}
             </button>
           </form>
-          {schoolLogin && <Link className="portal-link text-link" to="/register">Register a school</Link>}
+          {schoolLogin && (
+            <Link className="portal-link text-link" to="/register">
+              Register a school
+            </Link>
+          )}
           <p className="login-help">
             <ShieldCheck size={16} />
             {parentLogin

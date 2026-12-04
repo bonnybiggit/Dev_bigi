@@ -9,6 +9,10 @@ const root = path.resolve(__dirname, "../..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 
 test("desktop branding changes display identity while retaining the installed application's upgrade and data identities", () => {
+  require("app-builder-lib/out/util/config/config").validateConfiguration(
+    config,
+    require("builder-util").debug,
+  );
   assert.equal(config.productName, "BigiSchool");
   assert.equal(config.extraMetadata.author.name, "Bigi Technologies");
   assert.equal(config.nsis.shortcutName, brand.productName);
@@ -16,7 +20,7 @@ test("desktop branding changes display identity while retaining the installed ap
   assert.equal(config.executableName, "BigiSchool");
   assert.equal(config.artifactName, "BigiSchool.exe");
   assert.equal(config.nsis.uninstallDisplayName, "BigiSchool");
-  assert.equal(config.win.publisherName, "Bigi Technologies");
+  assert.equal(config.win.signtoolOptions.publisherName, "Bigi Technologies");
   assert.equal(
     brand.compatibility.legacyExecutableName,
     "School Management Desktop Preview",

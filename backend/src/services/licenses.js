@@ -39,6 +39,7 @@ export class LicenseService {
   }
   owner(actor) {
     if (
+      this.config.DESKTOP_MODE === true ||
       this.config.LICENSE_MODE !== "issuer" ||
       actor.role !== "super_admin" ||
       String(actor._id) !== this.config.LICENSE_OWNER_ID
@@ -86,8 +87,15 @@ export class LicenseService {
         if (!plan) fail(400, "Choose an enabled license package.");
         const previous = current?.payload,
           now = this.now();
-        const pilotExtension = p.kind === "trial" && p.trialPeriod === "term" && previous?.kind === "trial";
-        if (["trial", "subscription"].includes(p.kind) && previous && !pilotExtension)
+        const pilotExtension =
+          p.kind === "trial" &&
+          p.trialPeriod === "term" &&
+          previous?.kind === "trial";
+        if (
+          ["trial", "subscription"].includes(p.kind) &&
+          previous &&
+          !pilotExtension
+        )
           fail(409, "This school already has a license. Renew or transfer it.");
         if (["renewal", "transfer"].includes(p.kind) && !previous)
           fail(409, "Issue an initial license before renewal or transfer.");
@@ -97,15 +105,36 @@ export class LicenseService {
           selectedPlan = plan;
         if (p.kind === "trial") {
           if (p.trialPeriod === "term") {
-            if (!p.startsAt || !p.expiresAt || +new Date(p.expiresAt) <= +new Date(p.startsAt) || +new Date(p.expiresAt) - +new Date(p.startsAt) > 366 * DAY || +new Date(p.expiresAt) <= +now) fail(400,"Choose valid pilot term dates ending in the future, at most 366 days apart.");
-            if (previous && (previous.installationId !== p.installationId || +new Date(p.expiresAt) <= +new Date(previous.expiresAt))) fail(400,"A pilot extension must retain its installation and extend the expiry.");
-            startsAt = previous && +new Date(previous.expiresAt) + 7 * DAY > +now ? previous.startsAt : p.startsAt;
+            if (
+              !p.startsAt ||
+              !p.expiresAt ||
+              +new Date(p.expiresAt) <= +new Date(p.startsAt) ||
+              +new Date(p.expiresAt) - +new Date(p.startsAt) > 366 * DAY ||
+              +new Date(p.expiresAt) <= +now
+            )
+              fail(
+                400,
+                "Choose valid pilot term dates ending in the future, at most 366 days apart.",
+              );
+            if (
+              previous &&
+              (previous.installationId !== p.installationId ||
+                +new Date(p.expiresAt) <= +new Date(previous.expiresAt))
+            )
+              fail(
+                400,
+                "A pilot extension must retain its installation and extend the expiry.",
+              );
+            startsAt =
+              previous && +new Date(previous.expiresAt) + 7 * DAY > +now
+                ? previous.startsAt
+                : p.startsAt;
             expiresAt = p.expiresAt;
           } else {
-          if (!plan.trialDays)
-            fail(400, "This package does not offer a trial.");
-          startsAt = now.toISOString();
-          expiresAt = new Date(+now + plan.trialDays * DAY).toISOString();
+            if (!plan.trialDays)
+              fail(400, "This package does not offer a trial.");
+            startsAt = now.toISOString();
+            expiresAt = new Date(+now + plan.trialDays * DAY).toISOString();
           }
           amountMinor = 0;
         } else if (p.kind === "transfer") {
@@ -167,7 +196,13 @@ export class LicenseService {
           previousInstallationId:
             p.kind === "transfer" ? previous.installationId : null,
         };
-        result = await this.recordIssued(payload, actor, p.reason, session, current?.trialUsed || p.kind === "trial");
+        result = await this.recordIssued(
+          payload,
+          actor,
+          p.reason,
+          session,
+          current?.trialUsed || p.kind === "trial",
+        );
       };
       if (externalSession) await issueLicense();
       else await session.withTransaction(issueLicense);
@@ -185,21 +220,101 @@ export class LicenseService {
   }
   async recordIssued(payload, actor, reason, session, trialUsed) {
     const token = signLicense(payload, this.config.LICENSE_PRIVATE_KEY);
-    await this.table("Issuer").replaceOne({_id:payload.schoolCode},{_id:payload.schoolCode,serial:payload.serial,payload,trialUsed},{upsert:true,session});
-    await this.table("Issued").insertOne({_id:payload.licenseId,payload,token,issuedBy:String(actor._id),reason},{session});
-    await this.audit(actor,"license_"+payload.kind,{schoolCode:payload.schoolCode,licenseId:payload.licenseId,reason},session);
-    return {payload,token};
+    await this.table("Issuer").replaceOne(
+      { _id: payload.schoolCode },
+      { _id: payload.schoolCode, serial: payload.serial, payload, trialUsed },
+      { upsert: true, session },
+    );
+    await this.table("Issued").insertOne(
+      {
+        _id: payload.licenseId,
+        payload,
+        token,
+        issuedBy: String(actor._id),
+        reason,
+      },
+      { session },
+    );
+    await this.audit(
+      actor,
+      "license_" + payload.kind,
+      { schoolCode: payload.schoolCode, licenseId: payload.licenseId, reason },
+      session,
+    );
+    return { payload, token };
   }
-  async provisionSelfServiceTrial(school, session) {
-    if (this.config.SELF_REGISTRATION_ENABLED !== true || this.config.LICENSE_MODE !== "issuer") fail(403,"Automatic trial policy is disabled.");
-    const owner = await this.db.collection("users").findOne({_id:new mongoose.Types.ObjectId(this.config.LICENSE_OWNER_ID),role:"super_admin",isActive:true,mustChangePassword:false},{session});
-    if (!owner) fail(409,"The configured platform owner is unavailable.");
-    const plan = await this.table("Packages").findOne({_id:this.config.SELF_REGISTRATION_PACKAGE_ID,enabled:true},{session,projection:{_id:0}});
-    if (!plan) fail(409,"The self-registration package is unavailable.");
-    if (await this.table("Issuer").findOne({_id:school.schoolCode},{session})) fail(409,"This school already has a license.");
-    const now=this.now(),payload={version:1,licenseId:randomUUID(),serial:1,schoolCode:school.schoolCode,schoolName:school.name,installationId:this.config.LICENSE_INSTALLATION_ID,kind:"trial",package:{...plan,trialDays:7},term:"Self-service seven-day trial",amountMinor:0,issuedAt:now.toISOString(),startsAt:now.toISOString(),expiresAt:new Date(+now+7*DAY).toISOString(),previousLicenseId:null,previousInstallationId:null};
-    const result=await this.recordIssued(payload,owner,"Owner-enabled automatic seven-day registration policy",session,true);
-    await this.table("Installed").insertOne({_id:`${this.config.LICENSE_INSTALLATION_ID}:${school.schoolCode}`,serial:1,token:result.token,retired:false,importedAt:now},{session});
+  async provisionSelfServiceTrial(
+    school,
+    session,
+    installationId = this.config.LICENSE_INSTALLATION_ID,
+  ) {
+    if (this.config.DESKTOP_MODE === true)
+      fail(403, "Customer desktops cannot issue trial licenses.");
+    if (
+      this.config.SELF_REGISTRATION_ENABLED !== true ||
+      this.config.LICENSE_MODE !== "issuer"
+    )
+      fail(403, "Automatic trial policy is disabled.");
+    const owner = await this.db
+      .collection("users")
+      .findOne(
+        {
+          _id: new mongoose.Types.ObjectId(this.config.LICENSE_OWNER_ID),
+          role: "super_admin",
+          isActive: true,
+          mustChangePassword: false,
+        },
+        { session },
+      );
+    if (!owner) fail(409, "The configured platform owner is unavailable.");
+    const plan = await this.table("Packages").findOne(
+      { _id: this.config.SELF_REGISTRATION_PACKAGE_ID, enabled: true },
+      { session, projection: { _id: 0 } },
+    );
+    if (!plan) fail(409, "The self-registration package is unavailable.");
+    if (
+      await this.table("Issuer").findOne(
+        { _id: school.schoolCode },
+        { session },
+      )
+    )
+      fail(409, "This school already has a license.");
+    const now = this.now(),
+      payload = {
+        version: 1,
+        licenseId: randomUUID(),
+        serial: 1,
+        schoolCode: school.schoolCode,
+        schoolName: school.name,
+        installationId,
+        kind: "trial",
+        package: { ...plan, trialDays: 7 },
+        term: "Self-service seven-day trial",
+        amountMinor: 0,
+        issuedAt: now.toISOString(),
+        startsAt: now.toISOString(),
+        expiresAt: new Date(+now + 7 * DAY).toISOString(),
+        previousLicenseId: null,
+        previousInstallationId: null,
+      };
+    const result = await this.recordIssued(
+      payload,
+      owner,
+      "Owner-enabled automatic seven-day registration policy",
+      session,
+      true,
+    );
+    if (installationId === this.config.LICENSE_INSTALLATION_ID)
+      await this.table("Installed").insertOne(
+        {
+          _id: `${installationId}:${school.schoolCode}`,
+          serial: 1,
+          token: result.token,
+          retired: false,
+          importedAt: now,
+        },
+        { session },
+      );
     return result;
   }
   async install(token, schoolCode, actor) {

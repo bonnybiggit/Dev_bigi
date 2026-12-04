@@ -90,29 +90,42 @@ test("registration rejects tenant/role injection, weak credentials, same emails 
   await request(app).post("/api/desktop/setup").send(body).expect(403);
   assert.equal(await User.countDocuments(), 0);
 });
-test("simultaneous first-run submissions create exactly one school and two privately hashed user-selected accounts", async () => {
+test("legacy unverified school setup is closed; simultaneous recovery setup creates one temporary local account", async () => {
+  await send(request(app), "post", "/api/desktop/setup", body).expect(403);
+  const recoveryBody = { mode: "recovery", owner: body.owner };
   const results = await Promise.all([
-    send(request(app), "post", "/api/desktop/setup", body),
-    send(request(app), "post", "/api/desktop/setup", body),
+    send(request(app), "post", "/api/desktop/setup", recoveryBody),
+    send(request(app), "post", "/api/desktop/setup", recoveryBody),
   ]);
   assert.deepEqual(results.map((r) => r.status).sort(), [201, 409]);
-  assert.equal(await School.countDocuments(), 1);
-  assert.equal(await User.countDocuments(), 2);
-  for (const account of [body.owner, body.administrator]) {
+  assert.equal(await School.countDocuments(), 0);
+  assert.equal(await User.countDocuments(), 1);
+  for (const account of [body.owner]) {
     const user = await User.findOne({ email: account.email }).select(
       "+passwordHash",
     );
     assert(await bcrypt.compare(account.password, user.passwordHash));
     assert.notEqual(user.passwordHash, account.password);
   }
-  const school = await School.findOne();
+  // Retained-school fixtures exercise login/recovery independently of onboarding.
+  const owner = await User.findOne({ role: "super_admin" });
+  const school = await School.create({ ...body.school, createdBy: owner._id });
+  await User.create({
+    name: body.administrator.name,
+    email: body.administrator.email,
+    passwordHash: await bcrypt.hash(body.administrator.password, 4),
+    role: "school_admin",
+    schoolId: school._id,
+  });
   const admin = await User.findOne({ role: "school_admin" });
   assert.equal(String(admin.schoolId), school.id);
   assert.equal(
     (await request(app).get("/api/desktop/setup")).body.setupRequired,
     false,
   );
-  await send(request(app), "post", "/api/desktop/setup", body).expect(409);
+  await send(request(app), "post", "/api/desktop/setup", recoveryBody).expect(
+    409,
+  );
 });
 test("independently registered owner and school administrator sign in with correct roles", async () => {
   ownerAgent = request.agent(app);

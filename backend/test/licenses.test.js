@@ -158,6 +158,7 @@ before(
     };
     issuerConfig = {
       ...config,
+      DESKTOP_MODE: false,
       LICENSE_MODE: "issuer",
       LICENSE_OWNER_ID: String(owner._id),
       LICENSE_PRIVATE_KEY: privateKey,

@@ -34,6 +34,7 @@ export function licenseRoutes(config, service) {
             installationId: config.LICENSE_INSTALLATION_ID,
             onlineActivation,
             canIssue:
+              config.DESKTOP_MODE !== true &&
               config.LICENSE_MODE === "issuer" &&
               req.user.role === "super_admin" &&
               String(req.user._id) === config.LICENSE_OWNER_ID,

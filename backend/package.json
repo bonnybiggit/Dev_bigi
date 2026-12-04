@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
+    "start:email-adapter": "node src/emailAdapterServer.js",
     "seed": "node src/scripts/seed.js",
     "test": "node --test --test-concurrency=1",
     "cleanup:test-data": "node src/scripts/cleanupTestData.js"

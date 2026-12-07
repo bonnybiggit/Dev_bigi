@@ -78,6 +78,15 @@ export function customerRegistrationRoutes(config, licenses, send = cloudJson) {
         { maxResponse: 20000 },
       );
     } catch (error) {
+      if (
+        error.status === 409 &&
+        error.registrationCode === "REGISTRATION_EMAIL_IN_USE"
+      )
+        fail(
+          409,
+          "This email is already registered. Use a different email for your school administrator, or sign in with the existing account. Keep your platform owner account separate.",
+          "REGISTRATION_EMAIL_IN_USE",
+        );
       if (error.status === 429)
         fail(
           429,

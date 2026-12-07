@@ -84,7 +84,9 @@ export function createApp(
       !(
         config.LICENSE_MODE === "issuer" &&
         !req.get("origin") &&
-        /^\/registration(?:\/(?:verify|complete))?\/?$/.test(req.path)
+        /^\/registration(?:\/(?:verify|complete|status|challenge))?\/?$/.test(
+          req.path,
+        )
       ) &&
       req.get("origin") !== config.FRONTEND_ORIGIN
     )

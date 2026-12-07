@@ -94,7 +94,11 @@ export function registrationRoutes(config, licenses, outbox, transport) {
         `email:${verification.proof(value.account.email)}`,
       );
       if (await User.exists({ email: value.account.email }))
-        fail(409, "An account already uses this email. Sign in instead.");
+        fail(
+          409,
+          "This email is already registered. Use a different email for your school administrator, or sign in with the existing account. Keep your platform owner account separate.",
+          "REGISTRATION_EMAIL_IN_USE",
+        );
       const registrationId = randomUUID();
       const pending = {
         _id: registrationId,
@@ -164,7 +168,11 @@ export function registrationRoutes(config, licenses, outbox, transport) {
           fail(403, "Registration belongs to a different installation.");
         const recipient = account?.email || email || pending.account.email;
         if (await User.exists({ email: recipient }).session(session))
-          fail(409, "An account already uses this email. Sign in instead.");
+          fail(
+            409,
+            "This email is already registered. Use a different email for your school administrator, or sign in with the existing account. Keep your platform owner account separate.",
+            "REGISTRATION_EMAIL_IN_USE",
+          );
         await collection("Challenges").updateMany(
           { schoolCode: registrationId, purpose: "registration" },
           { $set: { used: true } },
@@ -206,17 +214,15 @@ export function registrationRoutes(config, licenses, outbox, transport) {
     const email = value.details?.account.email || value.email;
     if (email)
       await verification.throttle(`email:${verification.proof(email)}`);
-    res
-      .status(202)
-      .json({
-        registrationId: value.registrationId,
-        ...(await issueChallenge(
-          value.registrationId,
-          value.challengeId,
-          value.email,
-          value.details,
-        )),
-      });
+    res.status(202).json({
+      registrationId: value.registrationId,
+      ...(await issueChallenge(
+        value.registrationId,
+        value.challengeId,
+        value.email,
+        value.details,
+      )),
+    });
   });
   router.post("/status", async (req, res) => {
     const value = challengeInput

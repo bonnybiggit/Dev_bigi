@@ -247,6 +247,18 @@ export async function cloudJson(
             // Keep only provider-defined machine codes, never messages or bodies.
             try {
               const parsed = JSON.parse(text);
+              // Forward only a fixed registration error code, never an arbitrary
+              // upstream message/body. Support the previous issuer response too.
+              if (
+                res.statusCode === 409 &&
+                /^\/api\/registration(?:\/(?:challenge|verify|complete|status))?\/?$/.test(
+                  route,
+                ) &&
+                (parsed.code === "REGISTRATION_EMAIL_IN_USE" ||
+                  parsed.message ===
+                    "An account already uses this email. Sign in instead.")
+              )
+                e.registrationCode = "REGISTRATION_EMAIL_IN_USE";
               const code = parsed.code || parsed.name;
               if (
                 [

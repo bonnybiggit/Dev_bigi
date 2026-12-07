@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage } from "../lib/api";
+import BackButton from "../components/BackButton";
 export default function Licenses() {
   const [status, setStatus] = useState(null),
     [schoolCode, setSchoolCode] = useState(""),
@@ -36,6 +37,7 @@ export default function Licenses() {
   }
   return (
     <div className="backup-workspace" aria-busy={busy}>
+      <BackButton disabled={busy} />
       <div className="page-heading">
         <div>
           <h1>Licenses and subscriptions</h1>

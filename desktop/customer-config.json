@@ -1,0 +1,6 @@
+{
+  "issuerUrl": "https://bigischool-issuer-1.onrender.com",
+  "frontendUrl": "https://bigischool-frontend.onrender.com",
+  "defaultPackageId": "standard",
+  "licensePublicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAd8ucJRas5P7wHysw5GEz9dxvw4Y4TjHaUL3dyOYg35Q=\n-----END PUBLIC KEY-----\n"
+}

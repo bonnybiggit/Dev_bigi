@@ -48,7 +48,7 @@ module.exports = {
     allowToChangeInstallationDirectory: false,
     deleteAppDataOnUninstall: false,
     runAfterFinish: false,
-    createDesktopShortcut: true,
+    createDesktopShortcut: "always",
     createStartMenuShortcut: true,
     shortcutName: brand.productName,
     installerIcon: path.join(__dirname, "../branding/icon.ico"),

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage } from "../lib/api";
 const LocationFields = lazy(() => import("../components/LocationFields"));
-export default function Register({ onComplete }) {
+export default function Register({ onComplete, onBack, onBusyChange }) {
   const [availability, setAvailability] = useState(null),
     [pending, setPending] = useState(null);
   const [school, setSchool] = useState({
@@ -18,21 +18,82 @@ export default function Register({ onComplete }) {
   });
   const [choice, setChoice] = useState("trial"),
     [code, setCode] = useState("");
+  const [account, setAccount] = useState({
+    adminName: "",
+    email: "",
+    password: "",
+    confirmation: "",
+  });
+  const [recipient, setRecipient] = useState("");
+  const [expired, setExpired] = useState(false);
+  const [screen, setScreen] = useState("details"),
+    [delivery, setDelivery] = useState("queued"),
+    [retryAt, setRetryAt] = useState(0),
+    [clock, setClock] = useState(Date.now());
+  const remaining = Math.max(0, Math.ceil((retryAt - clock) / 1000));
   const [done, setDone] = useState(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
   useEffect(() => {
     api
       .get("/registration")
       .then((r) => setAvailability(r.data))
       .catch((e) => setError(errorMessage(e)));
   }, []);
+  useEffect(() => {
+    if (!pending || done || expired) return;
+    let active = true;
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    const refresh = async () => {
+      try {
+        const { data } = await api.post("/registration/status", pending);
+        if (!active) return;
+        setDelivery(data.delivery);
+        setRecipient(data.email);
+        setRetryAt(Date.now() + data.retryAfterSeconds * 1000);
+      } catch (e) {
+        if (active) {
+          setDelivery("unknown");
+          setError(errorMessage(e));
+          if (e.response?.status === 403) setExpired(true);
+        }
+      }
+    };
+    refresh();
+    const poll = setInterval(refresh, 15000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      clearInterval(poll);
+    };
+  }, [pending, done, expired]);
+  async function resend() {
+    if (busy || remaining) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { data } = await api.post("/registration/challenge", pending);
+      setPending(data);
+      setCode("");
+      setDelivery("queued");
+      setRetryAt(Date.now() + 60000);
+      setClock(Date.now());
+    } catch (e) {
+      setError(errorMessage(e));
+      if (e.response?.status === 429) setRetryAt(Date.now() + 60000);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function submit(event) {
     event.preventDefault();
     setError("");
     setBusy(true);
     try {
-      if (pending) {
+      if (pending && screen === "verify") {
         const body = {
           registrationId: pending.registrationId,
           challengeId: pending.challengeId,
@@ -48,20 +109,35 @@ export default function Register({ onComplete }) {
         }
         setDone(response.data);
         setCode("");
+        setAccount((previous) => ({
+          ...previous,
+          password: "",
+          confirmation: "",
+        }));
       } else {
-        const fields = new FormData(event.currentTarget);
-        if (fields.get("password") !== fields.get("confirmation"))
+        if (account.password !== account.confirmation)
           throw new Error("Password confirmations must match.");
-        const response = await api.post("/registration", {
+        const details = {
           account: {
-            name: fields.get("adminName"),
-            email: fields.get("email"),
-            password: fields.get("password"),
+            name: account.adminName,
+            email: account.email,
+            password: account.password,
           },
           school,
           licenseChoice: choice,
-        });
+        };
+        const response =
+          pending && !expired
+            ? await api.post("/registration/challenge", { ...pending, details })
+            : await api.post("/registration", details);
         setPending(response.data);
+        setExpired(false);
+        setRecipient(account.email);
+        setScreen("verify");
+        setCode("");
+        setDelivery("queued");
+        setRetryAt(Date.now() + 60000);
+        setClock(Date.now());
       }
     } catch (e) {
       setError(e.response ? errorMessage(e) : e.message);
@@ -112,12 +188,19 @@ export default function Register({ onComplete }) {
         ) : availability?.enabled ? (
           <form onSubmit={submit}>
             <fieldset disabled={busy}>
-              {pending ? (
+              {screen === "verify" && pending ? (
                 <>
                   <p>
-                    Enter the six-digit code sent to your email. Codes expire
-                    after ten minutes. If provisioning was interrupted, retry
-                    the same code.
+                    Enter the six-digit code for <strong>{recipient}</strong>.
+                    Codes expire after ten minutes. If provisioning was
+                    interrupted, retry the same code.
+                  </p>
+                  <p role="status" aria-live="polite">
+                    {delivery === "sent"
+                      ? "Your email was accepted by the email provider. Check your inbox and spam folder."
+                      : delivery === "queued"
+                        ? "Your email is queued for sending. This can take a minute."
+                        : "We cannot confirm email delivery yet. Check the address and spam folder. Wait for the countdown, then resend. If this continues, contact your provider; do not share your code or password."}
                   </p>
                   <label>
                     Email verification code
@@ -135,12 +218,31 @@ export default function Register({ onComplete }) {
                     type="button"
                     className="btn"
                     onClick={() => {
-                      setPending(null);
-                      setCode("");
+                      setScreen("details");
                       setError("");
                     }}
                   >
-                    Start again with a new code
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      setScreen("details");
+                      setError("");
+                    }}
+                  >
+                    Change email address
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy || remaining > 0}
+                    onClick={resend}
+                  >
+                    {remaining
+                      ? `Resend verification code in ${remaining}s`
+                      : "Resend verification code"}
                   </button>
                 </>
               ) : (
@@ -155,6 +257,10 @@ export default function Register({ onComplete }) {
                       {label}
                       <input
                         name={name}
+                        value={account[name]}
+                        onChange={(e) =>
+                          setAccount({ ...account, [name]: e.target.value })
+                        }
                         type={type}
                         required
                         minLength={type === "password" ? 12 : 2}
@@ -237,12 +343,51 @@ export default function Register({ onComplete }) {
                       <code>{availability.installationId}</code>
                     </p>
                   )}
+                  {pending && !expired && (
+                    <p>
+                      Saving changes sends a new code and invalidates all
+                      previous codes.{" "}
+                      {remaining > 0 &&
+                        `Please wait ${remaining}s before continuing.`}
+                    </p>
+                  )}
+                  {pending && !expired && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => setScreen("verify")}
+                    >
+                      Back to verification
+                    </button>
+                  )}
+                  {expired && (
+                    <p>
+                      Your previous code expired. Your details are retained;
+                      send a new code to continue.
+                    </p>
+                  )}
+                  {!pending &&
+                    (onBack ? (
+                      <button type="button" className="btn" onClick={onBack}>
+                        Back
+                      </button>
+                    ) : (
+                      <Link className="btn" to="/school-login">
+                        Back
+                      </Link>
+                    ))}
                 </>
               )}
-              <button className="btn primary" disabled={busy}>
+              <button
+                className="btn primary"
+                disabled={
+                  busy ||
+                  (screen === "details" && pending && !expired && remaining > 0)
+                }
+              >
                 {busy
                   ? "Please wait..."
-                  : pending
+                  : screen === "verify" && pending
                     ? "Verify email and complete registration"
                     : "Send verification code"}
               </button>

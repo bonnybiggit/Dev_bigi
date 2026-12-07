@@ -145,7 +145,12 @@ export class ResendAdapter {
         owned,
         {
           $set: { state: "sent", providerId, sentAt: this.now() },
-          $unset: { leaseId: "", leaseUntil: "" },
+          $unset: {
+            leaseId: "",
+            leaseUntil: "",
+            lastProviderStatus: "",
+            lastProviderCode: "",
+          },
         },
         durable,
       );
@@ -155,14 +160,20 @@ export class ResendAdapter {
         throw new Error("Delivery receipt could not be confirmed.");
       }
       return { id: providerId };
-    } catch {
+    } catch (error) {
       // A timeout can mean the provider accepted the email. Retain the original
       // fingerprint, key and first-attempt time through every retry and restart.
       try {
         await this.receipts.updateOne(
           owned,
           {
-            $set: { state: "pending" },
+            $set: {
+              state: "pending",
+              lastProviderStatus: Number.isInteger(error.status)
+                ? error.status
+                : null,
+              lastProviderCode: error.providerCode || "delivery_unconfirmed",
+            },
             $unset: { leaseId: "", leaseUntil: "" },
           },
           durable,
@@ -173,6 +184,7 @@ export class ResendAdapter {
       fail(
         503,
         "Email delivery could not be confirmed. Retry the same request ID.",
+        "EMAIL_PROVIDER_REJECTED",
       );
     }
   }

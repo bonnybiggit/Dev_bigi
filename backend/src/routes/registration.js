@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { z } from "zod";
 import mongoose from "mongoose";
 import bcrypt from "bcrypt";
 import { randomUUID } from "node:crypto";
@@ -29,7 +30,7 @@ export function registrationRoutes(config, licenses, outbox, transport) {
   router.use(
     rateLimit({
       windowMs: 600000,
-      limit: 10,
+      limit: 120,
       standardHeaders: "draft-8",
       legacyHeaders: false,
     }),
@@ -43,6 +44,7 @@ export function registrationRoutes(config, licenses, outbox, transport) {
       await collection("Pending").updateOne(
         { _id: message.schoolCode },
         { $set: { lastChallengeId: message.challengeId } },
+        { session: message.session },
       );
       await outbox.enqueue(
         `otp:${message.challengeId}`,
@@ -58,6 +60,7 @@ export function registrationRoutes(config, licenses, outbox, transport) {
           challengeId: message.challengeId,
           expiresAt: new Date(Date.now() + 600000),
         },
+        message.session,
       );
     },
   });
@@ -77,38 +80,176 @@ export function registrationRoutes(config, licenses, outbox, transport) {
     await indexes;
     next();
   });
-  router.post("/", async (req, res) => {
-    const value = input.parse(req.body);
-    await verification.throttle(
-      `email:${verification.proof(value.account.email)}`,
-    );
-    if (await User.exists({ email: value.account.email }))
-      fail(409, "An account already uses this email. Sign in instead.");
-    const registrationId = randomUUID();
-    const pending = {
-      _id: registrationId,
-      school: value.school,
-      licenseChoice: value.licenseChoice,
-      installationId: value.installationId || config.LICENSE_INSTALLATION_ID,
-      account: {
-        name: value.account.name,
-        email: value.account.email,
-        passwordHash: await bcrypt.hash(value.account.password, 12),
-      },
-      expiresAt: new Date(Date.now() + 600000),
-    };
-    await collection("Pending").insertOne(pending);
-    // The outbox only sends the latest challenge associated with this pending registration.
-    const challenge = await verification.challenge(
-      registrationId,
-      value.account.email,
-      "registration",
-    );
-    await collection("Pending").updateOne(
-      { _id: registrationId },
-      { $set: { lastChallengeId: challenge.challengeId } },
-    );
-    res.status(202).json({ registrationId, ...challenge });
+  router.post(
+    "/",
+    rateLimit({
+      windowMs: 600000,
+      limit: 10,
+      standardHeaders: "draft-8",
+      legacyHeaders: false,
+    }),
+    async (req, res) => {
+      const value = input.parse(req.body);
+      await verification.throttle(
+        `email:${verification.proof(value.account.email)}`,
+      );
+      if (await User.exists({ email: value.account.email }))
+        fail(409, "An account already uses this email. Sign in instead.");
+      const registrationId = randomUUID();
+      const pending = {
+        _id: registrationId,
+        school: value.school,
+        licenseChoice: value.licenseChoice,
+        installationId: value.installationId || config.LICENSE_INSTALLATION_ID,
+        account: {
+          name: value.account.name,
+          email: value.account.email,
+          passwordHash: await bcrypt.hash(value.account.password, 12),
+        },
+        expiresAt: new Date(Date.now() + 600000),
+      };
+      await collection("Pending").insertOne(pending);
+      const challenge = await issueChallenge(registrationId);
+      res.status(202).json({ registrationId, ...challenge });
+    },
+  );
+  const challengeInput = z
+    .object({
+      registrationId: z.uuid(),
+      challengeId: z.uuid(),
+      email: z
+        .email()
+        .max(254)
+        .transform((value) => value.toLowerCase())
+        .optional(),
+      details: input.optional(),
+    })
+    .strict();
+  async function issueChallenge(registrationId, previousId, email, details) {
+    const account = details
+      ? {
+          name: details.account.name,
+          email: details.account.email,
+          passwordHash: await bcrypt.hash(details.account.password, 12),
+        }
+      : null;
+    const session = await mongoose.startSession();
+    let challenge;
+    try {
+      await session.withTransaction(async () => {
+        const pending = await collection("Pending").findOne(
+          {
+            _id: registrationId,
+            expiresAt: { $gt: new Date() },
+            completed: { $ne: true },
+            verifiedAt: { $exists: false },
+            ...(previousId ? { lastChallengeId: previousId } : {}),
+          },
+          { session },
+        );
+        if (!pending)
+          fail(
+            403,
+            "Registration is invalid or expired. Return to your details and request a new code.",
+          );
+        if (pending.retryAt && +pending.retryAt > Date.now())
+          fail(
+            429,
+            "Please wait one minute before requesting another verification code.",
+          );
+        if (
+          details?.installationId &&
+          details.installationId !== pending.installationId
+        )
+          fail(403, "Registration belongs to a different installation.");
+        const recipient = account?.email || email || pending.account.email;
+        if (await User.exists({ email: recipient }).session(session))
+          fail(409, "An account already uses this email. Sign in instead.");
+        await collection("Challenges").updateMany(
+          { schoolCode: registrationId, purpose: "registration" },
+          { $set: { used: true } },
+          { session },
+        );
+        await collection("Pending").updateOne(
+          { _id: registrationId },
+          {
+            $set: {
+              ...(account
+                ? {
+                    account,
+                    school: details.school,
+                    licenseChoice: details.licenseChoice,
+                  }
+                : { "account.email": recipient }),
+              retryAt: new Date(Date.now() + 60000),
+              expiresAt: new Date(Date.now() + 600000),
+            },
+          },
+          { session },
+        );
+        challenge = await verification.challenge(
+          registrationId,
+          recipient,
+          "registration",
+          undefined,
+          session,
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+    return challenge;
+  }
+  router.post("/challenge", async (req, res) => {
+    const value = challengeInput.parse(req.body);
+    await verification.throttle(`registration:${value.registrationId}`);
+    const email = value.details?.account.email || value.email;
+    if (email)
+      await verification.throttle(`email:${verification.proof(email)}`);
+    res
+      .status(202)
+      .json({
+        registrationId: value.registrationId,
+        ...(await issueChallenge(
+          value.registrationId,
+          value.challengeId,
+          value.email,
+          value.details,
+        )),
+      });
+  });
+  router.post("/status", async (req, res) => {
+    const value = challengeInput
+      .omit({ email: true, details: true })
+      .parse(req.body);
+    const pending = await collection("Pending").findOne({
+      _id: value.registrationId,
+      lastChallengeId: value.challengeId,
+      expiresAt: { $gt: new Date() },
+    });
+    if (!pending || pending.completed)
+      fail(
+        403,
+        "Registration is invalid or expired. Return to your details and request a new code.",
+      );
+    const job = await outbox.jobs.findOne({
+      registrationId: value.registrationId,
+      challengeId: value.challengeId,
+      kind: "otp",
+    });
+    res.json({
+      email: pending.account.email,
+      retryAfterSeconds:
+        Math.max(0, Math.ceil((+pending.retryAt - Date.now()) / 1000)) || 0,
+      delivery:
+        job?.status === "sent"
+          ? "sent"
+          : job?.status === "failed" || job?.status === "cancelled"
+            ? "failed"
+            : job?.lastError
+              ? "delayed"
+              : "queued",
+    });
   });
   router.post("/verify", async (req, res) => {
     const { registrationId, challengeId, code } = registrationProof.parse(
@@ -120,17 +261,23 @@ export function registrationRoutes(config, licenses, outbox, transport) {
       "registration",
     );
     // Retain verified state if provisioning is temporarily unavailable, allowing safe retries.
-    await collection("Pending").updateOne(
+    const marked = await collection("Pending").updateOne(
       {
         _id: registrationId,
         lastChallengeId: challengeId,
+        verifiedAt: { $exists: false },
         expiresAt: { $gt: new Date() },
       },
       { $set: { verifiedAt: new Date() } },
     );
-    res.json(await completeRegistration(registrationId));
+    if (!marked.modifiedCount)
+      fail(
+        403,
+        "Use the latest verification code sent to your current email address.",
+      );
+    res.json(await completeRegistration(registrationId, challengeId));
   });
-  async function completeRegistration(id) {
+  async function completeRegistration(id, challengeId) {
     const session = await mongoose.startSession();
     let result;
     try {
@@ -138,6 +285,7 @@ export function registrationRoutes(config, licenses, outbox, transport) {
         const pending = await collection("Pending").findOne(
           {
             _id: id,
+            lastChallengeId: challengeId,
             verifiedAt: { $exists: true },
             expiresAt: { $gt: new Date() },
           },
@@ -241,7 +389,7 @@ export function registrationRoutes(config, licenses, outbox, transport) {
       challenge.codeHash !== verification.proof(challengeId + code)
     )
       fail(403, "Verification is required.");
-    res.json(await completeRegistration(registrationId));
+    res.json(await completeRegistration(registrationId, challengeId));
   });
   return router;
 }

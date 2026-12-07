@@ -35,8 +35,8 @@ test("customer onboarding verifies before local provisioning, preserves identity
         const schoolCode = newSchoolCode(),
           schoolId = String(new mongoose.Types.ObjectId()),
           administratorId = String(new mongoose.Types.ObjectId());
-        const registrationId = randomUUID(),
-          challengeId = randomUUID();
+        const registrationId = randomUUID();
+        let challengeId = randomUUID();
         const body = {
           account: {
             name: "Customer Administrator",
@@ -92,6 +92,22 @@ test("customer onboarding verifies before local provisioning, preserves identity
           if (route === "/api/registration") {
             assert.equal(packet.installationId, config.LICENSE_INSTALLATION_ID);
             assert.equal(packet.school.address, body.school.address);
+            return { registrationId, challengeId };
+          }
+          if (route === "/api/registration/status")
+            return {
+              email: body.account.email,
+              retryAfterSeconds: 0,
+              delivery: "sent",
+            };
+          if (route === "/api/registration/challenge") {
+            assert.equal(packet.registrationId, registrationId);
+            assert.equal(packet.challengeId, challengeId);
+            assert.equal(
+              packet.details.installationId,
+              config.LICENSE_INSTALLATION_ID,
+            );
+            challengeId = randomUUID();
             return { registrationId, challengeId };
           }
           if (
@@ -153,6 +169,43 @@ test("customer onboarding verifies before local provisioning, preserves identity
           202,
         );
         assert.equal(await User.countDocuments(), 0);
+        const obsoleteId = challengeId;
+        const changedDetails = {
+          ...body,
+          account: { ...body.account, email: "corrected@example.test" },
+        };
+        const revised = await post(request(app), "/registration/challenge", {
+          registrationId,
+          challengeId,
+          details: changedDetails,
+        });
+        assert.equal(revised.status, 202, JSON.stringify(revised.body));
+        body.account.email = changedDetails.account.email;
+        const delivery = await post(
+          request(app),
+          "/registration/status",
+          revised.body,
+        );
+        assert.equal(delivery.body.email, body.account.email);
+        assert.equal(delivery.body.delivery, "sent");
+        assert.equal(
+          (
+            await post(request(app), "/registration/verify", {
+              registrationId,
+              challengeId: obsoleteId,
+              code: "123456",
+            })
+          ).status,
+          403,
+        );
+        assert.equal(
+          (
+            await mongoose.connection.db
+              .collection("_customerRegistration")
+              .findOne({ _id: registrationId })
+          ).account.email,
+          body.account.email,
+        );
         const proof = { registrationId, challengeId, code: "123456" };
         assert.equal(
           (

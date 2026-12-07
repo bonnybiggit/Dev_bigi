@@ -38,7 +38,7 @@ export function customerRegistrationRoutes(config, licenses, send = cloudJson) {
   router.use(
     rateLimit({
       windowMs: 600000,
-      limit: 20,
+      limit: 120,
       standardHeaders: "draft-8",
       legacyHeaders: false,
     }),
@@ -78,6 +78,16 @@ export function customerRegistrationRoutes(config, licenses, send = cloudJson) {
         { maxResponse: 20000 },
       );
     } catch (error) {
+      if (error.status === 429)
+        fail(
+          429,
+          "Please wait before requesting another code. You can try again in one minute; repeated requests may require a ten-minute wait.",
+        );
+      if ([404, 405].includes(error.status))
+        fail(
+          503,
+          "Email recovery is not yet available on the registration service. Contact your provider; keep this screen open and do not register again.",
+        );
       if ([400, 403, 409, 429].includes(error.status))
         fail(
           error.status,
@@ -120,6 +130,91 @@ export function customerRegistrationRoutes(config, licenses, send = cloudJson) {
       expiresAt: new Date(Date.now() + 600000),
     });
     res.status(202).json(challenge);
+  });
+  const challengeInput = z
+    .object({
+      registrationId: z.uuid(),
+      challengeId: z.uuid(),
+      email: z
+        .email()
+        .max(254)
+        .transform((value) => value.toLowerCase())
+        .optional(),
+      details: registrationInput.optional(),
+    })
+    .strict();
+  router.post("/challenge", async (req, res) => {
+    await empty(null);
+    const value = challengeInput.parse(req.body);
+    const row = await pending().findOne({
+      _id: value.registrationId,
+      challengeId: value.challengeId,
+      completed: { $ne: true },
+      expiresAt: { $gt: new Date() },
+    });
+    if (!row)
+      fail(
+        403,
+        "Registration is invalid or expired. Return to your details and request a new code.",
+      );
+    const details = value.details
+      ? { ...value.details, installationId: config.LICENSE_INSTALLATION_ID }
+      : undefined;
+    const account = details
+      ? {
+          name: details.account.name,
+          email: details.account.email,
+          passwordHash: await bcrypt.hash(details.account.password, 12),
+        }
+      : { ...row.account, email: value.email || row.account.email };
+    const challenge = z
+      .object({ registrationId: z.uuid(), challengeId: z.uuid() })
+      .strict()
+      .parse(
+        await remote("/challenge", {
+          ...value,
+          ...(details ? { details } : {}),
+        }),
+      );
+    if (challenge.registrationId !== row._id)
+      fail(403, "Registration identity does not match this installation.");
+    await pending().updateOne(
+      { _id: row._id, challengeId: value.challengeId },
+      {
+        $set: {
+          challengeId: challenge.challengeId,
+          account,
+          ...(details
+            ? { school: details.school, licenseChoice: details.licenseChoice }
+            : {}),
+          expiresAt: new Date(Date.now() + 600000),
+        },
+      },
+    );
+    res.status(202).json(challenge);
+  });
+  router.post("/status", async (req, res) => {
+    const value = challengeInput
+      .omit({ email: true, details: true })
+      .parse(req.body);
+    if (
+      !(await pending().findOne({
+        _id: value.registrationId,
+        challengeId: value.challengeId,
+        completed: { $ne: true },
+        expiresAt: { $gt: new Date() },
+      }))
+    )
+      fail(403, "Registration is invalid or expired. Request a new code.");
+    const status = z
+      .object({
+        email: z.email(),
+        retryAfterSeconds: z.number().int().min(0).max(600),
+        delivery: z.enum(["sent", "queued", "delayed", "failed"]),
+      })
+      .strict()
+      .parse(await remote("/status", value));
+    res.json(status);
   });
   const finish = async (req, res) => {
     const proof = registrationProof.parse(req.body);

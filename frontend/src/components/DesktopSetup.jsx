@@ -75,19 +75,23 @@ export default function DesktopSetup({ children }) {
             <label>
               Choose how to continue
               <select
+                disabled={busy}
                 value={mode}
                 onChange={(e) => {
                   setMode(e.target.value);
                   setError("");
                 }}
               >
+                <option value="choose">Choose an option</option>
                 <option value="school">Register a new school</option>
                 <option value="connect">Connect to an existing school</option>
                 <option value="recovery">Recover an existing school</option>
               </select>
             </label>
-            {mode === "school" && (
+            <div hidden={mode !== "school"}>
               <Register
+                onBusyChange={setBusy}
+                onBack={() => setMode("choose")}
                 onComplete={(result) => {
                   setState("ready");
                   navigate("/school-login?school=" + result.schoolId, {
@@ -95,8 +99,8 @@ export default function DesktopSetup({ children }) {
                   });
                 }}
               />
-            )}
-            {mode === "connect" && (
+            </div>
+            <div hidden={mode !== "connect"}>
               <section>
                 <h2>Connect to your school's Main Server</h2>
                 <p>
@@ -109,9 +113,17 @@ export default function DesktopSetup({ children }) {
                 <p>
                   If you are replacing the school server, use recovery instead.
                 </p>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={() => setMode("choose")}
+                >
+                  Back
+                </button>
               </section>
-            )}
-            {mode === "recovery" && (
+            </div>
+            <div hidden={mode !== "recovery"}>
               <form onSubmit={recover}>
                 <h2>Recover an existing school</h2>
                 <p>
@@ -128,6 +140,13 @@ export default function DesktopSetup({ children }) {
                   license for this installation if required.
                 </p>
                 <fieldset disabled={busy}>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setMode("choose")}
+                  >
+                    Back
+                  </button>
                   {[
                     ["name", "Temporary recovery account name", "text"],
                     ["email", "Temporary recovery sign-in email", "email"],
@@ -165,7 +184,7 @@ export default function DesktopSetup({ children }) {
                   </button>
                 </fieldset>
               </form>
-            )}
+            </div>
           </>
         )}
         <footer className="no-print">

@@ -147,10 +147,94 @@ test("registration verifies email, atomically provisions one seven-day trial, an
           locationMode: "structured",
         },
       };
+      await outbox.deliver();
+      let obsoleteProof;
       const started = await request(app)
         .post("/api/registration")
         .send(customer);
       assert.equal(started.status, 202, JSON.stringify(started.body));
+      if (licenseChoice === "owner") {
+        const prior = { ...started.body };
+        const oldJob = await outbox.jobs.findOne({
+          challengeId: prior.challengeId,
+        });
+        obsoleteProof = {
+          ...prior,
+          code: outbox.open(oldJob).text.match(/code is (\d{6})/)[1],
+        };
+        assert.equal((await post("/challenge", prior)).status, 429);
+        const queued = await post("/status", prior);
+        assert.equal(queued.body.email, customer.account.email);
+        assert.equal(queued.body.delivery, "queued");
+        assert(queued.body.retryAfterSeconds > 0);
+        const pendingRows = mongoose.connection.db.collection(
+          "_registrationPending",
+        );
+        await pendingRows.updateOne(
+          { _id: prior.registrationId },
+          { $set: { retryAt: new Date(0) } },
+        );
+        // The first queued email must never be sent after a changed address.
+        const changedEmail = "corrected@customer.example";
+        const replacement = await post("/challenge", {
+          ...prior,
+          email: changedEmail,
+        });
+        assert.equal(replacement.status, 202, JSON.stringify(replacement.body));
+        const obsolete = await mongoose.connection.db
+          .collection("_registrationChallenges")
+          .findOne({ _id: prior.challengeId });
+        assert.equal(obsolete.used, true);
+        assert.equal(
+          (await post("/verify", { ...prior, code: "000000" })).status,
+          403,
+        );
+        assert.equal((await post("/status", prior)).status, 403);
+        const sentBefore = messages.length;
+        await outbox.deliver();
+        assert.equal(messages.length, sentBefore + 1);
+        assert.equal(messages.at(-1).to, changedEmail);
+        assert.equal(
+          (await post("/status", replacement.body)).body.delivery,
+          "sent",
+        );
+        assert.equal(
+          (await outbox.jobs.findOne({ challengeId: prior.challengeId }))
+            .status,
+          "cancelled",
+        );
+        customer.account.email = changedEmail;
+        started.body = replacement.body;
+        // A provider outage remains recoverable and is reported without secrets.
+        await pendingRows.updateOne(
+          { _id: prior.registrationId },
+          { $set: { retryAt: new Date(0) } },
+        );
+        const raced = await Promise.all([
+          post("/challenge", replacement.body),
+          post("/challenge", replacement.body),
+        ]);
+        assert.deepEqual(raced.map((r) => r.status).sort(), [202, 403]);
+        const resent = raced.find((r) => r.status === 202);
+        assert.equal(resent.status, 202, JSON.stringify(resent.body));
+        started.body = resent.body;
+        const originalMail = outbox.mail;
+        outbox.mail = async () => {
+          throw Object.assign(new Error("do not expose provider body"), {
+            status: 503,
+          });
+        };
+        await outbox.deliver();
+        assert.equal(
+          (await post("/status", resent.body)).body.delivery,
+          "delayed",
+        );
+        outbox.mail = originalMail;
+        await outbox.jobs.updateOne(
+          { challengeId: resent.body.challengeId },
+          { $set: { nextAttemptAt: new Date(0) } },
+        );
+      }
       await outbox.deliver();
       const message = messages.findLast(
         (value) => value.to === customer.account.email,
@@ -158,6 +242,11 @@ test("registration verifies email, atomically provisions one seven-day trial, an
       const code = message.text.match(/code is (\d{6})/)[1];
       const finished = await post("/verify", { ...started.body, code });
       assert.equal(finished.status, 200, JSON.stringify(finished.body));
+      if (obsoleteProof) {
+        assert.equal((await post("/verify", obsoleteProof)).status, 403);
+        assert.equal((await post("/complete", obsoleteProof)).status, 403);
+      }
+      assert.equal((await post("/challenge", started.body)).status, 403);
       assert.equal(finished.body.installationId, installationId);
       assert.match(finished.body.schoolCode, /^SCH-/);
       assert.equal(

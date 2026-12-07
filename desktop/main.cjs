@@ -74,10 +74,13 @@ let window,
   state = {
     message: "Starting your school installation...",
     error: false,
+    busy: true,
+    revision: 0,
     branding: brand,
   },
   settings,
   starting = false,
+  initializing = false,
   quitting = false,
   restarting = false;
 let setupBusy = false;
@@ -101,6 +104,8 @@ function broadcast(message, error = false) {
   state = {
     message,
     error,
+    busy: starting || initializing || restarting || setupBusy || loadingClient,
+    revision: state.revision + 1,
     version: app.getVersion(),
     connection: settings?.connection || { mode: "standalone" },
     lan: lanInfo,
@@ -135,18 +140,17 @@ function readSettings() {
         "Invalid persistent installation settings. Data was left unchanged.",
       );
     value.connection ||= { mode: "standalone" };
+    if (value.connection.mode === "unconfigured") {
+      value.connection = { mode: "standalone" };
+      saveSettings(value);
+    }
     if (value.connection.mode !== "unconfigured")
       value.connection = connectionInput(value.connection);
     return value;
   }
   const value = {
     version: 1,
-    connection: {
-      mode:
-        verify && process.argv.includes("--preview-standalone")
-          ? "standalone"
-          : "unconfigured",
-    },
+    connection: { mode: "standalone" },
     database: "dev_bigi_school_local",
     jwtProtected: safeStorage
       .encryptString(randomBytes(48).toString("hex"))
@@ -168,10 +172,14 @@ async function stopChild() {
   if (child === processToStop) child = null;
 }
 async function start() {
-  if (starting || child) return;
+  if (starting || initializing || child) return;
   starting = true;
+  initializing = true;
   try {
     settings = readSettings();
+    broadcast(
+      "Preparing your school workspace. This may take a few minutes...",
+    );
     clearTimeout(clientRetry);
     if (settings.connection.mode === "unconfigured") {
       broadcast("Choose how this PC will connect to your school.");
@@ -212,7 +220,7 @@ async function start() {
     settings.mongoVersion = mongo.version;
     saveSettings(settings);
     token = randomBytes(32).toString("hex");
-    broadcast("Starting local MongoDB and the school workspace...");
+    broadcast("Opening your school workspace...");
     const worker = utilityProcess.fork(
       path.join(__dirname, "runtime.cjs"),
       [],
@@ -230,6 +238,7 @@ async function start() {
     worker.on("message", (message) => {
       if (message.type === "progress") broadcast(message.message);
       else if (message.type === "error") {
+        initializing = false;
         broadcast(message.message, true);
         if (
           window &&
@@ -238,6 +247,7 @@ async function start() {
         )
           window.loadFile(bootFile);
       } else if (message.type === "ready") {
+        initializing = false;
         origin = message.origin;
         lanInfo = message.lan;
         broadcast(
@@ -250,6 +260,7 @@ async function start() {
       }
     });
     worker.once("exit", (code) => {
+      initializing = false;
       if (child === worker) child = null;
       origin = "";
       if (!quitting && !restarting && code !== 0) {
@@ -279,21 +290,26 @@ async function start() {
       },
     });
   } catch (error) {
+    initializing = false;
     broadcast(error.message, true);
   } finally {
     starting = false;
+    broadcast(state.message, state.error);
   }
 }
 async function connectClient() {
   if (quitting || settings?.connection.mode !== "client" || loadingClient)
     return;
   loadingClient = true;
+  broadcast("Connecting to your school server...");
   try {
     await probeClient(settings.connection);
+    initializing = false;
     origin = settings.connection.serverUrl;
     await window.loadURL(origin + "/");
     broadcast("Connected to the Main Server.");
   } catch {
+    initializing = false;
     broadcast(
       "Main Server unavailable or its certificate does not match. Check the address, fingerprint and LAN connection. Retrying in 5 seconds...",
       true,
@@ -302,6 +318,7 @@ async function connectClient() {
     clientRetry = setTimeout(connectClient, 5000);
   } finally {
     loadingClient = false;
+    broadcast(state.message, state.error);
   }
 }
 async function localRequest(route, body) {
@@ -566,6 +583,7 @@ if (!app.requestSingleInstanceLock()) {
         if (
           event.senderFrame.url !== bootURL ||
           starting ||
+          initializing ||
           restarting ||
           setupBusy
         )
@@ -573,24 +591,35 @@ if (!app.requestSingleInstanceLock()) {
             "Open local Connection settings after startup to configure the firewall.",
           );
         setupBusy = true;
+        broadcast("Updating private school network access...");
         try {
           return await (remove === true
             ? removeFirewall(root, process.execPath)
             : configureFirewall(readSettings(), root, process.execPath));
         } finally {
           setupBusy = false;
+          broadcast(state.message, state.error);
         }
       });
       ipcMain.handle("preview:configure", async (event, value) => {
         sender(event);
-        if (starting || restarting || setupBusy)
-          throw new Error("Wait for the current setup operation to finish.");
         if (event.senderFrame.url !== bootURL)
           throw new Error(
             "Open Connection settings locally to change this PC's mode.",
           );
+        if (
+          starting ||
+          initializing ||
+          restarting ||
+          setupBusy ||
+          loadingClient
+        )
+          return { busy: true };
         const connection = connectionInput(value);
         setupBusy = true;
+        broadcast(
+          "Updating your connection. Your school records are retained...",
+        );
         try {
           await validateAddress(connection);
           clearTimeout(clientRetry);
@@ -609,6 +638,7 @@ if (!app.requestSingleInstanceLock()) {
         } finally {
           setupBusy = false;
           restarting = false;
+          broadcast(state.message, state.error);
         }
       });
       ipcMain.handle("preview:retry", async (event) => {
@@ -616,6 +646,7 @@ if (!app.requestSingleInstanceLock()) {
         if (
           event.senderFrame.url !== bootURL ||
           starting ||
+          initializing ||
           restarting ||
           setupBusy
         )
@@ -634,6 +665,7 @@ if (!app.requestSingleInstanceLock()) {
         if (
           event.senderFrame.url !== bootURL ||
           starting ||
+          initializing ||
           restarting ||
           setupBusy ||
           settings?.connection.mode === "client"
@@ -662,6 +694,7 @@ if (!app.requestSingleInstanceLock()) {
           }
         } finally {
           setupBusy = false;
+          broadcast(state.message, state.error);
         }
       });
       ipcMain.handle("preview:activate-recovery", async (event, value) => {

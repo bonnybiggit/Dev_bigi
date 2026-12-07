@@ -92,7 +92,7 @@ async function ensureMongo(settings, root, dependencies = {}) {
   )
     throw new Error("Automatic MongoDB setup requires Windows x64.");
   dependencies.progress?.(
-    "Installing the MongoDB prerequisite. Internet and Windows administrator approval may be required...",
+    "Setting up the components BigiSchool needs. Please stay connected to the internet; Windows administrator approval may be required...",
   );
   await powershell(installScript(), dependencies.run);
   return find();

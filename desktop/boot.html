@@ -6,7 +6,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'"
     />
-    <title>Starting…</title>
+    <title>Opening BigiSchool</title>
     <link rel="icon" href="../branding/icon.svg" type="image/svg+xml" />
     <style>
       body {
@@ -14,20 +14,20 @@
         color: var(--brand-navy, #101e38);
         font: 16px system-ui;
         margin: 0;
-        padding: 60px;
+        padding: 32px;
       }
       main {
-        max-width: 660px;
-        margin: 50px auto;
+        max-width: 680px;
+        margin: 40px auto;
         background: white;
-        padding: 40px;
+        padding: 32px;
         border-radius: 18px;
       }
       h1 {
         font-size: 28px;
       }
       p {
-        line-height: 1.7;
+        line-height: 1.65;
       }
       button {
         background: var(--brand-navy, #101e38);
@@ -38,26 +38,51 @@
         margin: 12px 10px 0 0;
         cursor: pointer;
       }
+      button:disabled {
+        opacity: 0.5;
+        cursor: wait;
+      }
+      progress {
+        width: 100%;
+        accent-color: var(--brand-navy, #101e38);
+      }
+      details {
+        margin-top: 28px;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 600;
+      }
+      label {
+        display: block;
+        margin: 14px 0;
+      }
+      input,
+      select,
+      textarea {
+        max-width: 100%;
+        padding: 8px;
+        box-sizing: border-box;
+      }
+      fieldset {
+        border: 0;
+        padding: 0;
+      }
       footer {
-        margin-top: 40px;
+        margin-top: 32px;
         color: #65758d;
-        font-size: 13px;
+        font-size: 14px;
       }
       footer a {
         color: inherit;
-        text-underline-offset: 3px;
       }
-      footer a:hover {
-        color: var(--brand-navy);
-      }
-      footer a:focus-visible {
-        outline: 2px solid var(--brand-gold);
-        outline-offset: 4px;
+      [hidden] {
+        display: none !important;
       }
     </style>
   </head>
   <body>
-    <main>
+    <main aria-busy="true" id="startup">
       <h1>
         <img
           src="../branding/icon.svg"
@@ -66,101 +91,106 @@
           height="48"
           style="vertical-align: middle"
         />
-        <span id="product-name">Starting…</span>
+        <span id="product-name">BigiSchool</span>
       </h1>
-      <p id="status" role="status">Starting the local school installation...</p>
-      <p>
-        Your school's records and encrypted backups stay in your persistent
-        Windows profile, outside the installation folder.
+      <p id="status" role="status" aria-live="polite">
+        Preparing your school workspace...
+      </p>
+      <progress
+        id="startup-progress"
+        aria-label="Preparing BigiSchool"
+      ></progress>
+      <p id="startup-help">
+        BigiSchool sets up this computer automatically. Stay connected to the
+        internet and approve any Windows permission request. Your school
+        registration page will open when everything is ready.
       </p>
       <p>
-        New Standalone and Main Server installations detect MongoDB
-        automatically and install missing server binaries through Windows
-        Package Manager. This needs internet and may request Windows
-        administrator approval. Existing database engines are retained. LAN
-        Clients need neither MongoDB nor an inbound firewall rule.
+        Your school's records and backups stay safely in your Windows profile,
+        separate from the application.
       </p>
       <div id="actions" hidden>
-        <button id="retry">Retry startup</button
-        ><button id="choose">Choose mongod.exe</button>
+        <button id="retry" disabled>Try again</button>
       </div>
-      <form id="connection">
-        <h2>Connection settings</h2>
-        <label
-          >Use this PC as
-          <select id="mode">
-            <option value="standalone">Standalone — this PC only</option>
-            <option value="server">Main Server — share over the LAN</option>
-            <option value="client">
-              LAN Client — connect to the Main Server
-            </option>
-          </select>
-        </label>
-        <p id="address-row">
-          <span
-            >Main Server: leave blank to detect this PC's LAN address (port
-            5443). LAN Client: enter the Main Server address.</span
-          ><br />
-          <label
-            >HTTPS server address<br /><input
-              id="server-url"
-              type="url"
-              placeholder="https://192.168.1.10:5443"
-              size="44"
-          /></label>
-        </p>
-        <p id="fingerprint-row">
-          <label
-            >Main Server certificate SHA-256 fingerprint<br /><input
-              id="fingerprint"
-              size="64"
-              autocomplete="off"
-          /></label>
-        </p>
-        <p>
-          Standalone and Main Server retain this PC's school data. LAN Client
-          starts no local database or backend. Changing mode retains all
-          existing local records.
-        </p>
-        <button type="submit">Set up and connect</button>
-      </form>
-      <section id="firewall-section" hidden>
-        <h2>Secure LAN access</h2>
-        <p>
-          Use a trusted Windows Private network. Configure only this
-          application's HTTPS port for devices on the local subnet. Windows will
-          request administrator approval. No Public-network or MongoDB rule is
-          added.
-        </p>
-        <button id="configure-firewall" type="button">
-          Configure Private LAN firewall
+      <details id="advanced">
+        <summary>
+          Connect to an existing school or change connection settings
+        </summary>
+        <p id="error-detail" hidden></p>
+        <form id="connection">
+          <fieldset id="connection-fields" disabled>
+            <label
+              >Use this PC as<select id="mode">
+                <option value="standalone">This computer only</option>
+                <option value="server">Main Server for your school</option>
+                <option value="client">
+                  Connect to an existing Main Server
+                </option>
+              </select></label
+            >
+            <p id="address-row">
+              <label
+                >School server HTTPS address<input
+                  id="server-url"
+                  type="url"
+                  placeholder="https://192.168.1.10:5443"
+                  size="44" /></label
+              ><span
+                >On a Main Server, leave this blank to detect its private LAN
+                address.</span
+              >
+            </p>
+            <p id="fingerprint-row">
+              <label
+                >Server certificate SHA-256 fingerprint<input
+                  id="fingerprint"
+                  size="64"
+                  autocomplete="off"
+              /></label>
+            </p>
+            <p>
+              Changing connection mode retains your existing school records.
+              Connecting to an existing server does not create another school.
+            </p>
+            <button type="submit" id="connect-button" disabled>
+              Set up and connect
+            </button>
+          </fieldset>
+        </form>
+        <button id="choose" disabled>Locate an existing database engine</button>
+        <section id="firewall-section" hidden>
+          <h2>School network access</h2>
+          <p>
+            Use a trusted Windows Private network. Only the school application
+            port is opened to your local subnet.
+          </p>
+          <button id="configure-firewall" disabled>
+            Configure Private LAN firewall
+          </button>
+          <p id="firewall-status" role="status"></p>
+        </section>
+        <button id="remove-firewall" disabled>
+          Remove this installation's LAN firewall rules
         </button>
-        <p id="firewall-status" role="status"></p>
-      </section>
-      <button id="remove-firewall" type="button">
-        Remove this installation's LAN firewall rules
-      </button>
-      <p id="remove-firewall-status" role="status"></p>
-      <section id="lan-info" hidden>
-        <h2>Main Server identity</h2>
-        <p id="lan-url"></p>
-        <p>Desktop client: server certificate SHA-256 fingerprint:</p>
-        <textarea id="lan-fingerprint" readonly rows="3" cols="56"></textarea>
-        <p id="lan-certificate"></p>
-        <p>Phone/browser: root CA SHA-256 fingerprint:</p>
-        <textarea id="root-fingerprint" readonly rows="3" cols="56"></textarea>
-        <button id="export-root" type="button">
-          Export public root certificate
-        </button>
-        <p id="root-export" role="status"></p>
-        <p>
-          Browser users must trust the exported root .cer on their device after
-          verifying the root fingerprint. Desktop clients use the separate
-          server fingerprint above. Never share the .pfx, keyfile or
-          installation settings. Allow only the HTTPS application port through
-          the Private-profile firewall; never allow MongoDB port 27028.
-        </p>
-      </section>
+        <p id="remove-firewall-status" role="status"></p>
+        <section id="lan-info" hidden>
+          <h2>Main Server identity</h2>
+          <p id="lan-url"></p>
+          <p>Desktop client certificate fingerprint:</p>
+          <textarea id="lan-fingerprint" readonly rows="3" cols="56"></textarea>
+          <p id="lan-certificate"></p>
+          <p>Browser root certificate fingerprint:</p>
+          <textarea id="root-fingerprint" readonly rows="3" cols="56"></textarea
+          ><button id="export-root" disabled>
+            Export public root certificate
+          </button>
+          <p id="root-export" role="status"></p>
+          <p>
+            Verify the fingerprint before trusting a certificate. Never share
+            private keys, database settings or recovery credentials.
+          </p>
+        </section>
+      </details>
       <footer>
         <a id="company-contact" target="_blank" rel="noopener noreferrer"></a>
       </footer>

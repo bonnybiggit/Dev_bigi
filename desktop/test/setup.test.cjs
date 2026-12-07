@@ -330,7 +330,7 @@ test("desktop integration packages setup helper and keeps setup IPC local", () =
   assert.match(read("build.cjs"), /"setup.cjs"/);
   assert.match(
     read("main.cjs").replace(/\s+/g, " "),
-    /event.senderFrame.url !== bootURL \|\| starting \|\| restarting \|\| setupBusy/,
+    /event.senderFrame.url !== bootURL \|\| starting \|\| initializing \|\| restarting \|\| setupBusy/,
   );
   assert.match(read("main.cjs"), /settings.mongoVersion = mongo.version/);
   assert.match(read("preload.cjs"), /configureFirewall/);

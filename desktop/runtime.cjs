@@ -100,7 +100,7 @@ async function start(value) {
     throw new Error("Invalid local database selection.");
   send({
     type: "progress",
-    message: "Starting your independent local MongoDB replica set...",
+    message: "Preparing secure storage for your school records...",
   });
   await startMongo(value.root, value.mongod, value.mongoCredentials);
   const uri = `mongodb://127.0.0.1:${port}/${value.database}?replicaSet=${setName}`;
@@ -122,12 +122,11 @@ async function start(value) {
   );
   const cloudBackups = readCloudBackupConfig(process.env);
   const { readLicenseConfig } = await load("services/licenseProtocol.js");
+  const { verifierEnvironment } = require("./customer-config.cjs");
   const { installationId } = require("./licensing.cjs");
   const licenses = readLicenseConfig(
-    process.env,
-    process.env.LICENSE_MODE && process.env.LICENSE_MODE !== "off"
-      ? await installationId(value.root)
-      : undefined,
+    verifierEnvironment(),
+    await installationId(value.root),
   );
   const { readRegistrationConfig } = await load("services/email.js");
   const registration = readRegistrationConfig(process.env);

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api, errorMessage } from "../lib/api";
 import CloudBackups from "../components/CloudBackups";
+import BackButton from "../components/BackButton";
 export default function SchoolBackups({ replacement = false }) {
   const { user } = useAuth(),
     base = `/school-backups/${replacement ? "replacement" : user.schoolId}`;
@@ -18,6 +19,7 @@ export default function SchoolBackups({ replacement = false }) {
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [stage, setStage] = useState(null);
+  const [reviewStage, setReviewStage] = useState(true);
   async function load() {
     const { data } = await api.get(base);
     setRows(data.backups);
@@ -74,6 +76,7 @@ export default function SchoolBackups({ replacement = false }) {
   }
   return (
     <div className="backup-workspace" aria-busy={busy}>
+      <BackButton disabled={busy} />
       <div className="page-heading">
         <div>
           <h1>
@@ -263,6 +266,7 @@ export default function SchoolBackups({ replacement = false }) {
                 { timeout: 0 },
               );
               setStage(data.stage);
+              setReviewStage(true);
               setNotice(
                 "School archive verified in an inactive stage. Live records have not changed.",
               );
@@ -271,8 +275,19 @@ export default function SchoolBackups({ replacement = false }) {
         >
           Create verified stage
         </button>
-        {stage && (
+        {stage && !reviewStage && (
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            onClick={() => setReviewStage(true)}
+          >
+            Continue to restoration review
+          </button>
+        )}
+        {stage && reviewStage && (
           <>
+            <BackButton disabled={busy} onBack={() => setReviewStage(false)} />
             <p>
               Verified stage for <strong>{stage.schoolCode}</strong>. Activation
               replaces only this school's records and revokes its sessions.{" "}

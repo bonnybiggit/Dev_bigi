@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, errorMessage } from "../lib/api";
+import BackButton from "./BackButton";
 
 export default function CloudBackups({ replacement, onImport }) {
   const [password, setPassword] = useState(""),
@@ -14,6 +15,7 @@ export default function CloudBackups({ replacement, onImport }) {
     [message, setMessage] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const [view, setView] = useState("details");
   async function run(operation, payload = {}) {
     setBusy(true);
     setError("");
@@ -25,6 +27,7 @@ export default function CloudBackups({ replacement, onImport }) {
         { timeout: 0 },
       );
       if (data.challengeId) {
+        setView("verify");
         setChallenge(data.challengeId);
         setCode("");
         setToken("");
@@ -37,6 +40,7 @@ export default function CloudBackups({ replacement, onImport }) {
           "Save this recovery key separately now. It is shown only here. Registering a new key revokes the previous key.",
         );
       } else if (data.token) {
+        setView("archives");
         setToken(data.token);
         setBackups(data.backups);
         setMessage(
@@ -196,8 +200,24 @@ export default function CloudBackups({ replacement, onImport }) {
           Email recovery code
         </button>
       )}
-      {challengeId && (
+      {challengeId && view === "details" && (
+        <button
+          type="button"
+          className="btn"
+          disabled={busy}
+          onClick={() => setView("verify")}
+        >
+          Continue verification
+        </button>
+      )}
+      {challengeId && view === "verify" && (
         <>
+          <BackButton disabled={busy} onBack={() => setView("details")} />
+          {!replacement && (
+            <p>
+              Verification email: <strong>{email}</strong>
+            </p>
+          )}
           <label>
             Email verification code
             <input
@@ -222,7 +242,20 @@ export default function CloudBackups({ replacement, onImport }) {
           </button>
         </>
       )}
-      {backups.length > 0 && (
+      {token && view !== "archives" && (
+        <button
+          type="button"
+          className="btn"
+          disabled={busy}
+          onClick={() => setView("archives")}
+        >
+          Continue to archives
+        </button>
+      )}
+      {backups.length > 0 && view === "archives" && (
+        <BackButton disabled={busy} onBack={() => setView("verify")} />
+      )}
+      {backups.length > 0 && (view === "archives" || !replacement) && (
         <label>
           Cloud archives
           <select
@@ -250,7 +283,7 @@ export default function CloudBackups({ replacement, onImport }) {
           Resume selected cloud upload
         </button>
       )}
-      {replacement && token && (
+      {replacement && token && view === "archives" && (
         <button
           className="btn secondary"
           disabled={busy || !password || !selected || !key}

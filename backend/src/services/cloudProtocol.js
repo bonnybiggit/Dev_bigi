@@ -179,12 +179,23 @@ export function publicIPv4(address) {
   );
 }
 export async function sendPacket(origin, packet, resolve = lookup) {
-  return cloudJson(origin,"/api/cloud-sync/receive",packet,{resolve});
+  return cloudJson(origin, "/api/cloud-sync/receive", packet, { resolve });
 }
-export async function cloudJson(origin, route, packet, {resolve=lookup,authorization,idempotencyKey,maxResponse=4096} = {}) {
-  if (idempotencyKey !== undefined && (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9/_-]{1,256}$/.test(idempotencyKey))) throw new Error("Invalid idempotency key.");
+export async function cloudJson(
+  origin,
+  route,
+  packet,
+  { resolve = lookup, authorization, idempotencyKey, maxResponse = 4096 } = {},
+) {
+  if (
+    idempotencyKey !== undefined &&
+    (typeof idempotencyKey !== "string" ||
+      !/^[A-Za-z0-9/_-]{1,256}$/.test(idempotencyKey))
+  )
+    throw new Error("Invalid idempotency key.");
   const url = new URL(cloudUrl(origin));
-  if (!/^\/[A-Za-z0-9/_-]+$/.test(route) || route.startsWith("//")) throw new Error("Invalid cloud API path.");
+  if (!/^\/[A-Za-z0-9/_-]+$/.test(route) || route.startsWith("//"))
+    throw new Error("Invalid cloud API path.");
   let dnsTimer;
   const addresses = await Promise.race([
     resolve(url.hostname, { all: true, family: 4 }),
@@ -218,8 +229,8 @@ export async function cloudJson(origin, route, packet, {resolve=lookup,authoriza
         headers: {
           "Content-Type": "application/json",
           "Content-Length": Buffer.byteLength(body),
-          ...(authorization ? {Authorization:authorization}:{}),
-          ...(idempotencyKey ? {"Idempotency-Key":idempotencyKey}:{}),
+          ...(authorization ? { Authorization: authorization } : {}),
+          ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
         },
       },
       (res) => {
@@ -233,6 +244,27 @@ export async function cloudJson(origin, route, packet, {resolve=lookup,authoriza
           if (res.statusCode < 200 || res.statusCode >= 300) {
             const e = new Error("Cloud synchronization was not accepted.");
             e.status = res.statusCode;
+            // Keep only provider-defined machine codes, never messages or bodies.
+            try {
+              const parsed = JSON.parse(text);
+              const code = parsed.code || parsed.name;
+              if (
+                [
+                  "validation_error",
+                  "missing_api_key",
+                  "invalid_api_Key",
+                  "restricted_api_key",
+                  "rate_limit_exceeded",
+                  "daily_quota_exceeded",
+                  "monthly_quota_exceeded",
+                  "application_error",
+                  "EMAIL_PROVIDER_REJECTED",
+                ].includes(code)
+              )
+                e.providerCode = code;
+            } catch {
+              /* A non-JSON provider error carries only its HTTP status. */
+            }
             reject(e);
             return;
           }

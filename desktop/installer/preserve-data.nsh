@@ -1,7 +1,132 @@
 !include "FileFunc.nsh"
-; Do not use the builder's process-name fallback or force-kill a server during
-; backups. Inspect only this installation path and require a graceful close.
+!include "LogicLib.nsh"
+Var previewResolvedDirectory
+Var previewDataDirectory
+Var previewInstallDirectory
+Var previewCursor
+Var previewParent
+Var previewSuffix
+Var previewPart
+
+; NSIS GetFullPathName returns empty for nonexistent paths. Win32 resolves
+; absolute paths without creating anything; expand existing ancestors to
+; prevent short-path aliases from bypassing the overlap checks.
+!macro previewCanonicalPath PREFIX INPUT OUTPUT
+  Push $0
+  Push $1
+  System::Call 'kernel32::GetFullPathNameW(w "${INPUT}\.", i ${NSIS_MAX_STRLEN}, w .r0, p 0) i .r1'
+  ${If} $1 == 0
+  ${OrIf} $1 >= ${NSIS_MAX_STRLEN}
+    Goto ${PREFIX}_invalid
+  ${EndIf}
+  StrCpy $previewCursor $0
+  StrCpy $previewSuffix ""
+  ${PREFIX}_expand:
+    System::Call 'kernel32::GetLongPathNameW(w "$previewCursor", w .r0, i ${NSIS_MAX_STRLEN}) i .r1'
+    ${If} $1 > 0
+    ${AndIf} $1 < ${NSIS_MAX_STRLEN}
+      StrCpy ${OUTPUT} "$0$previewSuffix"
+      Goto ${PREFIX}_done
+    ${EndIf}
+    ${GetParent} "$previewCursor" $previewParent
+    StrCmp $previewParent "" ${PREFIX}_invalid
+    StrCmp $previewParent $previewCursor ${PREFIX}_invalid
+    ${GetFileName} "$previewCursor" $previewPart
+    StrCpy $previewSuffix "\$previewPart$previewSuffix"
+    StrLen $1 $previewParent
+    ${If} $1 == 2
+      StrCpy $previewParent "$previewParent\"
+    ${EndIf}
+    StrCmp $previewParent $previewCursor ${PREFIX}_invalid
+    StrCpy $previewCursor $previewParent
+    Goto ${PREFIX}_expand
+  ${PREFIX}_invalid:
+    MessageBox MB_OK|MB_ICONSTOP "BigiSchool could not validate a safe application folder. No school data was changed." /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ${PREFIX}_done:
+  Pop $1
+  Pop $0
+!macroend
+
+; Select a deterministic per-user application directory on fresh computers.
+!macro previewSelectDirectory EXISTING EXPLICIT DEFAULT
+  ${If} "${EXPLICIT}" != ""
+    StrCpy $previewResolvedDirectory "${EXPLICIT}"
+  ${ElseIf} "${EXISTING}" != ""
+    StrCpy $previewResolvedDirectory "${EXISTING}"
+  ${Else}
+    StrCpy $previewResolvedDirectory "${DEFAULT}"
+  ${EndIf}
+  StrCpy $INSTDIR $previewResolvedDirectory
+!macroend
+!macro previewValidateDirectory PREFIX DATA
+  !insertmacro previewCanonicalPath ${PREFIX}_data "${DATA}" $previewDataDirectory
+  !insertmacro previewCanonicalPath ${PREFIX}_install "$INSTDIR" $previewInstallDirectory
+  ${GetRoot} "$previewInstallDirectory" $previewParent
+  StrCmp $previewInstallDirectory "$previewParent\" ${PREFIX}_unsafe
+  StrCpy $previewCursor $previewDataDirectory
+  ${PREFIX}_data_parent:
+    StrCmp $previewCursor $previewInstallDirectory ${PREFIX}_unsafe
+    ${GetParent} "$previewCursor" $previewParent
+    StrCmp $previewParent "" ${PREFIX}_install_start
+    StrCmp $previewParent $previewCursor ${PREFIX}_install_start
+    StrCpy $previewCursor $previewParent
+    Goto ${PREFIX}_data_parent
+  ${PREFIX}_install_start:
+    StrCpy $previewCursor $previewInstallDirectory
+  ${PREFIX}_install_parent:
+    StrCmp $previewCursor $previewDataDirectory ${PREFIX}_unsafe
+    ${GetParent} "$previewCursor" $previewParent
+    StrCmp $previewParent "" ${PREFIX}_safe
+    StrCmp $previewParent $previewCursor ${PREFIX}_safe
+    StrCpy $previewCursor $previewParent
+    Goto ${PREFIX}_install_parent
+  ${PREFIX}_unsafe:
+    MessageBox MB_OK|MB_ICONSTOP "The application folder overlaps your school data. Installation stopped to protect your records. Existing installations require a separate, safe application folder." /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ${PREFIX}_safe:
+!macroend
+; Skip the install-mode page on fresh computers; retain an existing machine
+; installation instead of relocating it to a different Windows account.
+!macro customInstallMode
+  ${If} $hasPerMachineInstallation == "1"
+  ${AndIf} $hasPerUserInstallation == "0"
+    StrCpy $isForceMachineInstall "1"
+  ${Else}
+    StrCpy $isForceCurrentInstall "1"
+  ${EndIf}
+!macroend
+!macro customInit
+  Push $R4
+  Push $R0
+  ReadRegStr $R4 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+  ${If} $R4 == ""
+    ReadRegStr $R4 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
+  ${EndIf}
+  ; An unsafe old uninstall location must never be bypassed with a safe /D.
+  ${If} $R4 != ""
+    StrCpy $INSTDIR $R4
+    !insertmacro previewValidateDirectory registered_guard "$LOCALAPPDATA\SchoolManagementDesktopPreview"
+  ${EndIf}
+  !insertmacro GetDParameter $R0
+  !insertmacro previewSelectDirectory "$R4" "$R0" "$LOCALAPPDATA\Programs\${PRODUCT_FILENAME}"
+  !insertmacro previewValidateDirectory init_guard "$LOCALAPPDATA\SchoolManagementDesktopPreview"
+  StrCpy $previewResolvedDirectory $previewInstallDirectory
+  StrCpy $INSTDIR $previewResolvedDirectory
+  Pop $R0
+  Pop $R4
+  DetailPrint "School databases, settings and backups remain outside the application folder."
+!macroend
+
+; Reapply the validated path after the assisted install-mode page and validate
+; BEFORE old-version removal/extraction. Never force-kill a school server.
 !macro customCheckAppRunning
+  ${If} $previewResolvedDirectory != ""
+    StrCpy $INSTDIR $previewResolvedDirectory
+  ${EndIf}
+  !insertmacro previewValidateDirectory running_guard "$LOCALAPPDATA\SchoolManagementDesktopPreview"
   System::Call 'Kernel32::SetEnvironmentVariableW(w "SCHOOL_PREVIEW_INSTALL_DIR", w "$INSTDIR") i .r0'
   nsExec::Exec '"$PowerShellPath" -NoProfile -NonInteractive -WindowStyle Hidden -Command "try { $$target=[IO.Path]::GetFullPath($$env:SCHOOL_PREVIEW_INSTALL_DIR).TrimEnd([char]92)+[char]92; $$p=@(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$target,[StringComparison]::OrdinalIgnoreCase) }); if($$p.Count -gt 0){exit 2}; exit 0 } catch { exit 3 }"'
   Pop $R0
@@ -11,32 +136,28 @@
   Quit
   preview_process_check_complete:
 !macroend
-; Validate before extraction or old-version removal, including silent installs.
-!macro customInit
-  GetFullPathName $R0 "$LOCALAPPDATA\SchoolManagementDesktopPreview"
-  GetFullPathName $R1 "$INSTDIR"
-  StrCpy $R2 $R0
-  preview_check_data_parent:
-    StrCmp $R2 $R1 preview_unsafe_directory
-    ${GetParent} "$R2" $R3
-    StrCmp $R3 "" preview_check_install_start
-    StrCmp $R3 $R2 preview_check_install_start
-    StrCpy $R2 $R3
-    Goto preview_check_data_parent
-  preview_check_install_start:
-    StrCpy $R2 $R1
-  preview_check_install_parent:
-    StrCmp $R2 $R0 preview_unsafe_directory
-    ${GetParent} "$R2" $R3
-    StrCmp $R3 "" preview_safe_directory
-    StrCmp $R3 $R2 preview_safe_directory
-    StrCpy $R2 $R3
-    Goto preview_check_install_parent
-  preview_unsafe_directory:
-    MessageBox MB_OK|MB_ICONSTOP "Choose an installation directory separate from the persistent school data folder."
-    Abort
-  preview_safe_directory:
-  DetailPrint "School databases, settings and backups are stored outside the installation directory."
+
+; Recreate missing links despite old KeepShortcuts values. Shell folder variables
+; follow Windows/OneDrive desktop redirection; no hard-coded user directory.
+!macro previewCreateShortcuts DESKTOP_LINK MENU_LINK TARGET
+  Push $0
+  ${GetParent} "${DESKTOP_LINK}" $0
+  CreateDirectory "$0"
+  ${GetParent} "${MENU_LINK}" $0
+  CreateDirectory "$0"
+  Pop $0
+  CreateShortCut "${DESKTOP_LINK}" "${TARGET}" "" "${TARGET}" 0 "" "" "${PRODUCT_NAME}"
+  CreateShortCut "${MENU_LINK}" "${TARGET}" "" "${TARGET}" 0 "" "" "${PRODUCT_NAME}"
+!macroend
+!macro customInstall
+  !insertmacro previewCreateShortcuts "$newDesktopLink" "$newStartMenuLink" "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+  WinShell::SetLnkAUMI "$newDesktopLink" "${APP_ID}"
+  WinShell::SetLnkAUMI "$newStartMenuLink" "${APP_ID}"
+  System::Call 'Shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'
+!macroend
+!macro customUnInit
+  StrCpy $previewResolvedDirectory $INSTDIR
+  !insertmacro previewValidateDirectory uninstall_init_guard "$LOCALAPPDATA\SchoolManagementDesktopPreview"
 !macroend
 !macro customUnInstall
   DetailPrint "Persistent school data and encrypted backups have been retained."

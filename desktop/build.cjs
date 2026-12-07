@@ -3,9 +3,14 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const brand = require("../branding/brand.json");
+const {
+  readCustomerConfig,
+  publicKeyFingerprint,
+} = require("./customer-config.cjs");
+const stamp = Date.now();
 const root = path.resolve(__dirname, ".."),
-  stage = path.join(root, ".local", "desktop-stage"),
-  output = path.join(root, ".local", `desktop-package-${Date.now()}`);
+  stage = path.join(root, ".local", `desktop-stage-${stamp}`),
+  output = path.join(root, ".local", `desktop-package-${stamp}`);
 function run(file, args, cwd = root, extra = {}) {
   const result = spawnSync(file, args, {
     cwd,
@@ -40,6 +45,7 @@ function inspect(folder, prefix = "") {
   return entries;
 }
 try {
+  const customer = readCustomerConfig();
   if (process.platform !== "win32")
     throw new Error(`Build ${brand.productName} for Windows on Windows.`);
   const disk = fs.statfsSync(root);
@@ -60,17 +66,9 @@ try {
   );
   if (!/^\d+\.\d+\.\d+$/.test(sourcePackage.version))
     throw new Error("Invalid application version.");
-  // Only this generated, marked staging directory is ever removed; persistent data is elsewhere.
-  if (fs.existsSync(stage)) {
-    const marker = path.join(stage, ".preview-stage");
-    if (
-      !fs.existsSync(marker) ||
-      path.resolve(stage) !== path.join(root, ".local", "desktop-stage") ||
-      fs.realpathSync(stage).toLowerCase() !== stage.toLowerCase()
-    )
-      throw new Error("Refusing to replace an unrecognized build directory.");
-    fs.rmSync(stage, { recursive: true });
-  }
+  // Fresh unique staging retains all earlier builds and recovery evidence.
+  if (fs.existsSync(stage))
+    throw new Error("Build staging directory already exists.");
   fs.mkdirSync(stage, { recursive: true });
   fs.writeFileSync(
     path.join(stage, ".preview-stage"),
@@ -93,6 +91,8 @@ try {
     "branding.cjs",
     "runtime.cjs",
     "environment.cjs",
+    "customer-config.cjs",
+    "customer-config.json",
     "location.cjs",
     "licensing.cjs",
     "mongo.cjs",
@@ -139,6 +139,9 @@ try {
             "config.js",
             "db.js",
             "services/seedSuperAdmin.js",
+            "emailAdapterServer.js",
+            "emailAdapterApp.js",
+            "services/resendAdapter.js",
           ].includes(relative)
         );
       },
@@ -190,7 +193,7 @@ try {
   const files = inspect(stage);
   if (
     files.some((file) =>
-      /(^|\/)(\.env[^/]*|\.git|\.local|\.aws|\.codex|\.agents)(\/|$)|\.schoolbackup$|\/mongod\.log$/.test(
+      /(^|\/)(\.env[^/]*|\.git|\.local|\.aws|\.codex|\.agents)(\/|$)|\.(schoolbackup|schooltenant|pem|pfx|key)$|\/mongod\.log$/.test(
         file,
       ),
     )
@@ -207,6 +210,21 @@ try {
         applicationFiles: files.filter((f) => !f.startsWith("node_modules/")),
         personalDataBundled: false,
         environmentFilesBundled: false,
+        installerScriptSha256: createHash("sha256")
+          .update(
+            fs.readFileSync(
+              path.join(__dirname, "installer", "preserve-data.nsh"),
+            ),
+          )
+          .digest("hex"),
+        customer: {
+          issuerUrl: customer.issuerUrl,
+          frontendUrl: customer.frontendUrl,
+          defaultPackageId: customer.defaultPackageId,
+          publicKeySha256: publicKeyFingerprint(customer),
+        },
+        stage,
+        output,
       },
       null,
       2,
@@ -225,9 +243,24 @@ try {
     "--publish",
     "never",
   ]);
+  // Verify the finished candidate before changing the retained release pointer.
+  run(process.execPath, [
+    path.join(__dirname, "audit-package.cjs"),
+    "--candidate",
+  ]);
   const installerFilename = `${brand.productName}.exe`;
   const setup = path.join(root, "release", installerFilename);
   fs.mkdirSync(path.dirname(setup), { recursive: true });
+  if (fs.existsSync(setup)) {
+    const previous = path.join(root, "release", "history", String(stamp));
+    fs.mkdirSync(previous, { recursive: true });
+    for (const suffix of ["", ".sha256", ".blockmap"])
+      if (fs.existsSync(setup + suffix))
+        fs.copyFileSync(
+          setup + suffix,
+          path.join(previous, installerFilename + suffix),
+        );
+  }
   fs.copyFileSync(path.join(output, installerFilename), `${setup}.next`);
   fs.renameSync(`${setup}.next`, setup);
   const blockmap = path.join(output, `${installerFilename}.blockmap`);

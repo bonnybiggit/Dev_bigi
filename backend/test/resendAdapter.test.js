@@ -82,6 +82,33 @@ function memoryDB() {
   };
   return db;
 }
+
+test("provider rejection retains only safe diagnostics and keeps the retry identity", async () => {
+  const db = memoryDB(),
+    cfg = config(),
+    email = message();
+  const adapter = new ResendAdapter(cfg, {
+    db,
+    send: async () => {
+      throw Object.assign(new Error("secret raw provider response 123456"), {
+        status: 403,
+        providerCode: "validation_error",
+      });
+    },
+  });
+  await assert.rejects(
+    adapter.deliver(email),
+    (e) => e.code === "EMAIL_PROVIDER_REJECTED",
+  );
+  const receipt = await db
+    .collection("_resendDeliveryReceipts")
+    .findOne({ _id: email.requestId });
+  assert.equal(receipt.lastProviderStatus, 403);
+  assert.equal(receipt.lastProviderCode, "validation_error");
+  assert.equal(receipt.state, "pending");
+  assert(!JSON.stringify(receipt).includes("123456"));
+  assert(!JSON.stringify(receipt).includes(email.to));
+});
 const config = () =>
   readEmailAdapterConfig({
     MONGODB_URI: "mongodb://unused.invalid/adapter_mock",

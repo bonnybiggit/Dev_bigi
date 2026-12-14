@@ -1,0 +1,15 @@
+# Pending school identity and workspace UI improvements
+
+These source changes are not packaged or deployed. The retained BigiSchool 0.3.2 installer is unchanged.
+
+School Profile now offers local PNG/JPG/WebP selection, decoded preview, Save logo, replacement, cancellation and removal. The existing limits remain 256 KiB and 1024 × 1024 pixels. WebP is decoded and normalized to PNG in the browser so the existing validated PNG/JPEG backend, school-logo model, portal replication and archive formats remain compatible. Converted images must also fit the size limit. Corrupt files, MIME/extension mismatches, unsupported formats and oversized images are rejected.
+
+Uploads reuse tenant-scoped immutable `SchoolLogo` records. Removal clears only the current school's logo reference; previous image versions remain available to historical report cards, receipts and printed-document snapshots. Existing logo URLs remain supported, and other unsaved profile fields survive upload/removal. Existing HTTPS logos still require internet and may be blocked by desktop security policy; replacing them with a local upload provides offline access while the school's local/LAN server is running. No external logo is downloaded automatically.
+
+The same school identity components serve dashboards, navigation, reports, receipts and printable forms. SchoolLogo already participates in tenant backup inventories and portal projection. No data migration, backup-format change, school record rewrite or new branding service is introduced. The new removal route requires the same school-admin role, password-setup completion, origin checks, licensing restrictions and school transaction lock as profile updates. It does not accept a school ID from the request body.
+
+The shared shell covers Super Admin, school administrator, teacher, student and parent workspaces. The topbar stays stationary and the content region scrolls. Sidebar identity and account controls stay outside the scrolling menu. Full school name/address text wraps; extremely short viewports allow the identity region to scroll within a bounded area. Existing mobile dialog/focus behavior is retained. Print media releases viewport/scroll constraints and hides navigation.
+
+The assisted installer finish page offers checked **Launch BigiSchool now** and **Create desktop shortcut** options. The desktop link is created when the selected finish action runs; unchecking it leaves any existing link intact. The Start menu link remains automatic. Silent installation keeps automatic desktop shortcut creation and does not launch unless the existing explicit force-run behavior is requested. No process killing, data removal or application-path safeguards were relaxed.
+
+Focused checks use disposable MongoDB data, a separate headless browser profile with mocked portal contexts and locally generated images, and NSIS preprocessing of the finish page. The preprocessor fixture makes native plugin dispatch inert and verifies checkbox defaults without producing or executing an installer binary. Full native installer packaging/launch validation remains pending a separately approved build.

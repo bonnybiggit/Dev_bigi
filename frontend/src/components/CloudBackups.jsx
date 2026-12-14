@@ -16,8 +16,17 @@ export default function CloudBackups({ replacement, onImport }) {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [view, setView] = useState("details");
+  const [cloudStatus, setCloudStatus] = useState(null),
+    [working, setWorking] = useState("");
   async function run(operation, payload = {}) {
     setBusy(true);
+    setWorking(
+      operation === "upload"
+        ? "Encrypting, uploading and verifying the school archive..."
+        : operation === "import"
+          ? "Downloading and checking encrypted recovery archive..."
+          : "Verifying school authorization and cloud operation...",
+    );
     setError("");
     setMessage("");
     try {
@@ -26,7 +35,18 @@ export default function CloudBackups({ replacement, onImport }) {
         { currentPassword: password, payload },
         { timeout: 0 },
       );
-      if (data.challengeId) {
+      if (operation === "status") setCloudStatus(data);
+      if (operation === "key.revoke") {
+        setKey("");
+        setToken("");
+        setBackups([]);
+        setCloudStatus(null);
+      }
+      if (data.complete) {
+        setMessage(
+          "Encrypted archive verified and retained in durable cloud storage. Keep the recovery key and owner password separately.",
+        );
+      } else if (data.challengeId) {
         setView("verify");
         setChallenge(data.challengeId);
         setCode("");
@@ -77,6 +97,17 @@ export default function CloudBackups({ replacement, onImport }) {
           ? "Use your permanent school code, saved recovery key and verified email. Importing prepares an encrypted archive; restoration still requires the archived owner's password."
           : "Cloud backup must be configured by the installation operator. Verify an email, save a recovery key, then upload an encrypted school archive. Keep the recovery key outside this computer."}
       </p>
+      {busy && <p role="status">{working} Keep this page open.</p>}
+      {cloudStatus && (
+        <p>
+          Paired school: {cloudStatus.schoolCode}. Storage:{" "}
+          {cloudStatus.storage === "mongodb"
+            ? "Durable MongoDB encrypted chunks"
+            : "Checking"}
+          . Recovery email: {cloudStatus.email || "Not verified"}. Recovery key:{" "}
+          {cloudStatus.keyId ? "Registered" : "Not registered"}.
+        </p>
+      )}
       {error && (
         <p className="alert error" role="alert">
           {error}

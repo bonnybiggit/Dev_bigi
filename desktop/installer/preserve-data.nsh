@@ -140,20 +140,52 @@ Var previewPart
 ; Recreate missing links despite old KeepShortcuts values. Shell folder variables
 ; follow Windows/OneDrive desktop redirection; no hard-coded user directory.
 !macro previewCreateShortcuts DESKTOP_LINK MENU_LINK TARGET
+  !insertmacro previewCreateShortcut "${DESKTOP_LINK}" "${TARGET}"
+  !insertmacro previewCreateShortcut "${MENU_LINK}" "${TARGET}"
+!macroend
+!macro previewCreateShortcut LINK TARGET
   Push $0
-  ${GetParent} "${DESKTOP_LINK}" $0
-  CreateDirectory "$0"
-  ${GetParent} "${MENU_LINK}" $0
+  ${GetParent} "${LINK}" $0
   CreateDirectory "$0"
   Pop $0
-  CreateShortCut "${DESKTOP_LINK}" "${TARGET}" "" "${TARGET}" 0 "" "" "${PRODUCT_NAME}"
-  CreateShortCut "${MENU_LINK}" "${TARGET}" "" "${TARGET}" 0 "" "" "${PRODUCT_NAME}"
+  CreateShortCut "${LINK}" "${TARGET}" "" "${TARGET}" 0 "" "" "${PRODUCT_NAME}"
 !macroend
 !macro customInstall
-  !insertmacro previewCreateShortcuts "$newDesktopLink" "$newStartMenuLink" "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-  WinShell::SetLnkAUMI "$newDesktopLink" "${APP_ID}"
+  !insertmacro previewCreateShortcut "$newStartMenuLink" "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
   WinShell::SetLnkAUMI "$newStartMenuLink" "${APP_ID}"
+  ; Silent installations have no finish page; retain the previous default.
+  ${If} ${Silent}
+    !insertmacro previewCreateShortcut "$newDesktopLink" "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+    WinShell::SetLnkAUMI "$newDesktopLink" "${APP_ID}"
+  ${EndIf}
   System::Call 'Shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'
+!macroend
+!macro customFinishPage
+  Function previewFinishStartApp
+    Push $0
+    Push $1
+    ${If} ${isUpdated}
+      StrCpy $1 "--updated"
+    ${Else}
+      StrCpy $1 ""
+    ${EndIf}
+    ${StdUtils.ExecShellAsUser} $0 "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "open" "$1"
+    Pop $1
+    Pop $0
+  FunctionEnd
+  Function previewFinishDesktopShortcut
+    !insertmacro previewCreateShortcut "$newDesktopLink" "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+    WinShell::SetLnkAUMI "$newDesktopLink" "${APP_ID}"
+    System::Call 'Shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'
+  FunctionEnd
+  ; MUI checks both options by default. No NOTCHECKED defines are used.
+  !define MUI_FINISHPAGE_RUN
+  !define MUI_FINISHPAGE_RUN_TEXT "Launch BigiSchool now"
+  !define MUI_FINISHPAGE_RUN_FUNCTION previewFinishStartApp
+  !define MUI_FINISHPAGE_SHOWREADME ""
+  !define MUI_FINISHPAGE_SHOWREADME_TEXT "Create desktop shortcut"
+  !define MUI_FINISHPAGE_SHOWREADME_FUNCTION previewFinishDesktopShortcut
+  !insertmacro MUI_PAGE_FINISH
 !macroend
 !macro customUnInit
   StrCpy $previewResolvedDirectory $INSTDIR

@@ -6,6 +6,7 @@ import {
   authenticate,
   requirePasswordChanged,
   requireRole,
+  requireRoles,
 } from "../middleware/auth.js";
 import { User } from "../models/User.js";
 import { fail } from "../services/schoolConfiguration.js";
@@ -28,6 +29,18 @@ export function cloudSyncRoutes(config, service) {
       legacyHeaders: false,
     }),
     async (req, res) => res.json(await service.receive(req.body)),
+  );
+  router.get(
+    "/replica",
+    authenticate(config, { allowStaleReplica: true }),
+    requireRoles("parent", "student"),
+    requirePasswordChanged,
+    async (req, res) => {
+      if (config.CLOUD_SYNC_MODE !== "receiver")
+        fail(404, "Remote receiver is disabled.");
+      z.object({}).strict().parse(req.query);
+      res.json(await service.replicaStatus(req.user.schoolId));
+    },
   );
   router.use(
     authenticate(config),

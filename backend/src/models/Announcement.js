@@ -12,10 +12,12 @@ const schema = new mongoose.Schema(
     staffId: { ...ref("Staff", false), default: null },
     authorRole: {
       type: String,
-      enum: ["school_admin", "teacher"],
+      enum: ["school_admin", "teacher", "super_admin"],
       required: true,
     },
     authorName: { type: String, required: true },
+    privateOwner: { type: Boolean, default: false },
+    ownerReplica: { type: Boolean, default: false },
     title: { type: String, required: true, maxlength: 160 },
     body: { type: String, required: true, maxlength: 10000 },
     priority: {
@@ -31,6 +33,8 @@ const schema = new mongoose.Schema(
       required: true,
       validate: (v) => v.length > 0 && new Set(v).size === v.length,
     },
+    targetClassIds: { type: [mongoose.Schema.Types.ObjectId], default: [] },
+    recipientIds: { type: [mongoose.Schema.Types.ObjectId], default: [] },
     sessionId: { ...ref("AcademicSession", false), default: null },
     termId: { ...ref("AcademicTerm", false), default: null },
     classId: { ...ref("SchoolClass", false), default: null },

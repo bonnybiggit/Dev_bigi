@@ -1,3 +1,4 @@
+import { newRecoveryKey } from "../src/services/cloudBackupProtocol.js";
 import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -435,9 +436,177 @@ test("encrypted export contains every inventoried school collection and no neigh
   assert.equal(inspected.status, 200);
   assert(!JSON.stringify(inspected.body).includes("passwordHash"));
 });
+test("authorized archive inspection returns bounded read-only previews, metadata and no account secrets", async () => {
+  const before = await snapshot(a._id),
+    neighbour = await snapshot(b._id);
+  const response = await send(
+    "post",
+    "/" + a.id + "/" + archive.id + "/inspect",
+    { currentPassword: password, passphrase, preview: true },
+  );
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  const manifest = response.body.manifest;
+  assert.equal(manifest.school.name, a.name);
+  assert.equal(manifest.schoolCode, a.schoolCode);
+  assert(manifest.bytes > 0);
+  assert(Number.isFinite(Date.parse(manifest.createdAt)));
+  assert.equal(
+    manifest.totalRecords,
+    manifest.collections.reduce((n, c) => n + c.count, 0),
+  );
+  assert(
+    manifest.previews.students.length > 0 &&
+      manifest.previews.students.length <= 5,
+  );
+  for (const name of [
+    "users",
+    "studentmedicals",
+    "homeworkattachments",
+    "schoollogos",
+  ])
+    assert(!Object.hasOwn(manifest.previews, name));
+  assert(!JSON.stringify(manifest).includes("passwordHash"));
+  assert(!JSON.stringify(manifest).includes("ownerPasswordHash"));
+  const stored = await service.job(archive.id, a.id, ownerA);
+  assert(!stored.manifest.previews);
+  for (const user of [ordinary, teacher, student, parent, ownerB])
+    assert.equal(
+      (
+        await send(
+          "post",
+          "/" + a.id + "/" + archive.id + "/inspect",
+          { currentPassword: password, passphrase, preview: true },
+          user,
+        )
+      ).status,
+      403,
+    );
+  assert.deepEqual(await snapshot(a._id), before);
+  assert.deepEqual(await snapshot(b._id), neighbour);
+});
+
+test("school schedule protects secrets, runs once, retains local archives on cloud failure and retries without duplicating", async () => {
+  const scheduler = service.scheduler,
+    previousProtect = scheduler.protect,
+    previousNow = scheduler.now;
+  let clock = new Date("2026-12-10T02:00:00Z");
+  scheduler.now = () => clock;
+  scheduler.protect = async (value, decode) =>
+    decode
+      ? Buffer.from(value.slice(5), "base64").toString()
+      : "TEST:" + Buffer.from(value).toString("base64");
+  const key = newRecoveryKey();
+  let attempts = 0;
+  const cloud = {
+    owner: async () => ({ schoolCode: a.schoolCode }),
+    machine: async () => ({ valid: true }),
+    upload: async () => {
+      attempts++;
+      if (attempts === 1) throw Error("Offline");
+      return { complete: true };
+    },
+  };
+  try {
+    const status = await scheduler.configure(
+      a.id,
+      ownerA,
+      { enabled: true, time: "02:00", passphrase: key, cloud: true },
+      cloud,
+    );
+    assert(status.enabled);
+    assert(!JSON.stringify(status).includes(key));
+    const row = await scheduler.rows.findOne({ _id: a.id });
+    assert(row.protectedSecret && row.protectedSecret !== key);
+    assert(!Object.hasOwn(row, "passphrase"));
+    const before = await service.jobs.countDocuments({
+      schoolId: a._id,
+      kind: "scheduled",
+    });
+    await Promise.all([scheduler.tick(cloud), scheduler.tick(cloud)]);
+    const failed = await scheduler.status(a.id, ownerA);
+    assert(failed.lastBackupId);
+    assert(failed.lastError);
+    assert.equal(failed.lastCloudDate, null);
+    assert.equal(
+      await service.jobs.countDocuments({ schoolId: a._id, kind: "scheduled" }),
+      before + 1,
+    );
+    clock = new Date(+clock + 360000);
+    await scheduler.tick(cloud);
+    assert.equal(
+      (await scheduler.status(a.id, ownerA)).lastCloudDate,
+      "2026-12-10",
+    );
+    assert.equal(
+      await service.jobs.countDocuments({ schoolId: a._id, kind: "scheduled" }),
+      before + 1,
+    );
+    const manifest = await service.inspect(
+      service.file(failed.lastBackupId),
+      key,
+    );
+    assert.equal(manifest.schoolId, a.id);
+    assert.equal(
+      (
+        await send("post", "/" + a.id + "/schedule", {
+          currentPassword: password,
+          enabled: true,
+          time: "bad",
+          passphrase,
+          cloud: false,
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (await send("get", "/" + a.id + "/schedule", undefined, ordinary)).status,
+      403,
+    );
+    await scheduler.configure(a.id, ownerA, {
+      enabled: false,
+      time: "02:00",
+      cloud: false,
+    });
+    assert(
+      !Object.hasOwn(
+        await scheduler.rows.findOne({ _id: a.id }),
+        "protectedSecret",
+      ),
+    );
+    await scheduler.configure(a.id, ownerA, {
+      enabled: true,
+      time: "02:00",
+      passphrase,
+      cloud: false,
+    });
+    await School.updateOne(
+      { _id: a._id },
+      { $set: { backupOwnerId: ordinary._id } },
+    );
+    clock = new Date(+clock + 86400000);
+    await scheduler.tick();
+    const revoked = await scheduler.rows.findOne({ _id: a.id });
+    assert.equal(revoked.enabled, false);
+    assert(!revoked.protectedSecret);
+    assert(revoked.reconfigureRequired);
+    await School.updateOne(
+      { _id: a._id },
+      { $set: { backupOwnerId: ownerA._id } },
+    );
+  } finally {
+    await School.updateOne(
+      { _id: a._id },
+      { $set: { backupOwnerId: ownerA._id } },
+    );
+    scheduler.protect = previousProtect;
+    scheduler.now = previousNow;
+    await scheduler.rows.deleteOne({ _id: a.id });
+  }
+});
+
 test("legacy inventory school archives can still be verified and staged after the homework upgrade", async () => {
   const selection = await sourceSelection(mongoose.connection.db, a._id);
-  for (const version of [1, 2, 3, 4]) {
+  for (const version of [1, 2, 3, 4, 5]) {
     const legacy = {
       ...selection,
       names: selection.names.filter(

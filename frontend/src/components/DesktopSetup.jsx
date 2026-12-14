@@ -11,7 +11,7 @@ export default function DesktopSetup({ children }) {
   const [mode, setMode] = useState("school"),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
-  const { login } = useAuth();
+  const { recoveryLogin } = useAuth();
   const navigate = useNavigate();
   useEffect(() => {
     if (!window.desktopPreview) return;
@@ -52,7 +52,7 @@ export default function DesktopSetup({ children }) {
         password: fields.get("password"),
       };
       await api.post("/desktop/setup", { mode: "recovery", owner });
-      await login({ email: owner.email, password: owner.password });
+      await recoveryLogin({ email: owner.email, password: owner.password });
       setState("ready");
       navigate("/school-recovery", { replace: true });
     } catch (e) {
@@ -110,6 +110,22 @@ export default function DesktopSetup({ children }) {
                   Then sign in with your existing school administrator
                   credentials. This creates no new school or local database.
                 </p>
+                {window.desktopPreview?.openConnection && (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={busy}
+                    onClick={async () => {
+                      try {
+                        await window.desktopPreview.openConnection();
+                      } catch (e) {
+                        setError(e.message);
+                      }
+                    }}
+                  >
+                    Open Connection settings
+                  </button>
+                )}
                 <p>
                   If you are replacing the school server, use recovery instead.
                 </p>

@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { NavLink, Link, Outlet, useLocation } from "react-router-dom";
+import {
+  NavLink,
+  Link,
+  Outlet,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import {
   ArrowLeft,
   LayoutGrid,
@@ -8,11 +14,12 @@ import {
   X,
   ChevronRight,
 } from "lucide-react";
+import NotificationBell from "./NotificationBell";
+import NotificationRecord from "./NotificationRecord";
 import GlobalSearch from "./GlobalSearch";
 import Brand from "./Brand";
 import PoweredBy from "./PoweredBy";
 import { brand } from "../lib/branding";
-import NoticeNotifications from "./NoticeNotifications";
 import LicenseNotice from "./LicenseNotice";
 import WorkspaceWelcome from "./WorkspaceWelcome";
 import {
@@ -22,7 +29,7 @@ import {
 import { ThemeControl } from "../context/ThemeContext";
 import { modulesFor, moduleHome } from "../lib/workspace";
 import { useAuth } from "../context/AuthContext";
-import { errorMessage } from "../lib/api";
+import { api, errorMessage } from "../lib/api";
 const roles = {
   super_admin: "Platform workspace",
   school_admin: "School administration",
@@ -32,6 +39,28 @@ const roles = {
 };
 function Shell() {
   const { user, school, logout } = useAuth();
+  const workspaceRole = user.recoveryOnly
+    ? "School recovery"
+    : roles[user.role];
+  const navigate = useNavigate();
+  const [passport, setPassport] = useState("");
+  useEffect(() => {
+    if (user.role !== "student") return;
+    let live = true;
+    const load = () =>
+      api
+        .get("/student/context")
+        .then(({ data }) => {
+          if (live) setPassport(data.student.passportUrl || "");
+        })
+        .catch(() => {});
+    load();
+    window.addEventListener("passport-changed", load);
+    return () => {
+      live = false;
+      window.removeEventListener("passport-changed", load);
+    };
+  }, [user.id, user.role]);
   const [open, setOpen] = useState(false),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -88,9 +117,9 @@ function Shell() {
   useEffect(() => {
     setOpen(false);
     if (contentRef.current) contentRef.current.scrollTop = 0;
-  }, [location.pathname]);
-  const modules = modulesFor(user.role),
-    home = moduleHome(user.role);
+  }, [location.pathname, location.search]);
+  const modules = user.recoveryOnly ? [] : modulesFor(user.role),
+    home = user.recoveryOnly ? "/school-recovery" : moduleHome(user.role);
   const groups = [...new Set(modules.map((m) => m.group))];
   const current = [...modules]
     .sort((a, b) => b.path.length - a.path.length)
@@ -112,14 +141,13 @@ function Shell() {
       setBusy(false);
     }
   }
-  const notices =
-    user.role === "school_admin"
-      ? "/school/announcements"
-      : ["student", "teacher"].includes(user.role)
-        ? "/" + user.role + "/announcements"
-        : "";
   return (
-    <div className="app-shell workspace-shell">
+    <div
+      className={
+        "app-shell workspace-shell" +
+        (user.recoveryOnly ? " recovery-workspace" : "")
+      }
+    >
       {open && (
         <button
           className="sidebar-scrim"
@@ -136,7 +164,10 @@ function Shell() {
         aria-modal={mobile && open ? true : undefined}
         aria-label="Workspace navigation"
       >
-        <Brand school={school} />
+        <div className="sidebar-identity">
+          <Brand school={school} />
+          <div className="workspace-label">{workspaceRole}</div>
+        </div>
         <button
           className="mobile-close icon-button"
           aria-label="Close navigation"
@@ -144,8 +175,7 @@ function Shell() {
         >
           <X />
         </button>
-        <div className="workspace-label">{roles[user.role]}</div>
-        <nav aria-label="Main navigation">
+        <nav className="sidebar-menu" aria-label="Main navigation">
           <NavLink
             className="modules-nav"
             to={home}
@@ -184,9 +214,16 @@ function Shell() {
           ))}
         </nav>
         <div className="sidebar-bottom">
+          {passport && (
+            <img
+              className="student-passport"
+              src={passport}
+              alt={user.name + " passport"}
+            />
+          )}
           <p className="sidebar-user">
             {user.name}
-            <small>{roles[user.role]}</small>
+            <small>{workspaceRole}</small>
           </p>
           <button className="logout" onClick={signOut} disabled={busy}>
             <LogOut size={18} />
@@ -215,7 +252,7 @@ function Shell() {
             >
               <Menu />
             </button>
-            <span>{roles[user.role]}</span>
+            <span>{workspaceRole}</span>
             <span className="slash">/</span>
             <strong>
               {location.pathname === home
@@ -223,10 +260,17 @@ function Shell() {
                 : current?.label || "Workspace"}
             </strong>
           </div>
-          <GlobalSearch
-            key={`${user.id || user._id}:${user.schoolId || ""}:${user.role}`}
-          />
+          {!user.recoveryOnly && (
+            <GlobalSearch
+              key={`${user.id || user._id}:${user.schoolId || ""}:${user.role}`}
+            />
+          )}
           <div className="workspace-controls">
+            {!user.recoveryOnly && (
+              <NotificationBell
+                key={`${user.id || user._id}:${user.schoolId || ""}:${user.role}`}
+              />
+            )}
             <span
               className={
                 "license-pill " +
@@ -246,23 +290,38 @@ function Shell() {
             </span>
             <ThemeControl />
             <span className="avatar" aria-label={user.name}>
-              {user.name.slice(0, 1).toUpperCase()}
+              {passport ? (
+                <img src={passport} alt="My passport" />
+              ) : (
+                user.name.slice(0, 1).toUpperCase()
+              )}
             </span>
           </div>
         </header>
         <div className="workspace-content" ref={contentRef}>
           <main>
-            <WorkspaceWelcome />
+            {location.pathname === home && <WorkspaceWelcome />}
             {location.pathname !== home && (
-              <Link className="back-to-modules no-print" to={home}>
-                <ArrowLeft size={16} />
-                Back to Modules
-              </Link>
+              <div className="workspace-back-links no-print">
+                <button
+                  className="back-to-modules"
+                  onClick={() =>
+                    window.history.state?.idx > 0
+                      ? navigate(-1)
+                      : navigate(home)
+                  }
+                >
+                  <ArrowLeft size={16} />
+                  Back to previous page
+                </button>
+                <Link className="back-to-modules" to={home}>
+                  <ArrowLeft size={16} />
+                  Back to Modules
+                </Link>
+              </div>
             )}
-            <LicenseNotice />
-            {notices && location.pathname === home && (
-              <NoticeNotifications base={notices} to={notices} />
-            )}
+            {!user.recoveryOnly && <LicenseNotice />}
+            <NotificationRecord />
             <Outlet />
           </main>
           <footer className="main-footer">

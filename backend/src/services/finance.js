@@ -470,7 +470,9 @@ export function recordPayment(schoolId, actor, input) {
             fingerprint: hash,
             amountMinor: input.amount,
             balanceAfterMinor: invoice.balanceMinor,
-            periodLabel: `${invoice.sessionName} · ${invoice.termName}`,
+            periodLabel:
+              [invoice.sessionName, invoice.termName].filter(Boolean).join(" · ") ||
+              "Academic period not recorded",
             className: invoice.className,
             paidOn: input.paidOn,
             methodId: input.methodId,
@@ -609,10 +611,16 @@ export async function financialReport(schoolId, input) {
     add(
       term,
       String(invoice.termId),
-      `${invoice.sessionName} · ${invoice.termName}`,
+      [invoice.sessionName, invoice.termName].filter(Boolean).join(" · ") ||
+        "Academic period not recorded",
       invoice,
     );
-    add(classes, String(invoice.classId), invoice.className, invoice);
+    add(
+      classes,
+      String(invoice.classId),
+      invoice.className || "Class not recorded",
+      invoice,
+    );
     for (const category of invoiceCategories(invoice))
       add(categories, category.categoryId, category.categoryName, category);
   }

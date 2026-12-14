@@ -10,6 +10,7 @@ import mongoose from "mongoose";
 import bcrypt from "bcrypt";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { createApp } from "../src/app.js";
+import { lanConnection } from "../src/services/lanConnection.js";
 import { desktopGateway } from "../src/services/desktopGateway.js";
 import { School } from "../src/models/School.js";
 import { SchoolClass } from "../src/models/SchoolClass.js";
@@ -107,6 +108,7 @@ test(
           { backups: null },
         ),
         lan: true,
+        connection: await lanConnection({ serverUrl: origin, ...tls }),
       });
     };
     const stop = () =>
@@ -152,6 +154,11 @@ test(
       const a = client(agentA),
         b = client(agentB);
       assert.equal((await a("/")).status, 200);
+      const connection = await a("/api/connection");
+      assert.equal(connection.json.mode, "client");
+      assert.equal(connection.json.serverUrl, origin);
+      assert.equal(connection.json.rootFingerprint, tls.rootFingerprint);
+      assert(!Object.hasOwn(connection.json, "rootCertificate"));
       assert.equal((await a("/api/school/profile")).status, 401);
       assert.equal((await a("/api/desktop/setup")).json.setupRequired, false);
       assert.equal((await a("/api/desktop/setup", {})).status, 403);

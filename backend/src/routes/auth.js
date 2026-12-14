@@ -13,6 +13,7 @@ import { objectId } from "../validation/academic.js";
 import { schoolBranding } from "../services/branding.js";
 import { assertReplicaFresh } from "../services/cloudSync.js";
 import { schoolCodeInput } from "../services/licenseProtocol.js";
+import { temporaryRecoveryAccess } from "../services/recoveryAccess.js";
 const loginSchema = z
   .object({
     email: z
@@ -47,7 +48,7 @@ export function authRoutes(config) {
     legacyHeaders: false,
     message: { message: "Too many attempts. Try again in 15 minutes." },
   });
-  async function issueSession(res, user) {
+  async function issueSession(res, user, purpose) {
     if (config.CLOUD_SYNC_MODE === "receiver" && user.mustChangePassword)
       return res.status(403).json({
         message:
@@ -56,7 +57,7 @@ export function authRoutes(config) {
     await assertReplicaFresh(config, user.schoolId);
     const school = user.schoolId ? await School.findById(user.schoolId) : null;
     const token = jwt.sign(
-      { version: user.sessionVersion ?? 0 },
+      { version: user.sessionVersion ?? 0, ...(purpose ? { purpose } : {}) },
       config.JWT_SECRET,
       {
         subject: user.id,
@@ -71,7 +72,13 @@ export function authRoutes(config) {
         ...cookie,
         maxAge: 8 * 60 * 60 * 1000,
       })
-      .json({ user: publicUser(user), school: schoolBranding(school) });
+      .json({
+        user: {
+          ...publicUser(user),
+          ...(purpose ? { recoveryOnly: true } : {}),
+        },
+        school: schoolBranding(school),
+      });
   }
   const login = (role) => async (req, res) => {
     const input = loginSchema.parse(req.body);
@@ -127,8 +134,51 @@ export function authRoutes(config) {
         .json({ message: "Teaching staff access is unavailable." });
     return issueSession(res, user);
   };
-  router.post("/login", loginLimiter, login("super_admin"));
+  router.get("/installation", (_req, res) =>
+    res.json({
+      ownerAccess:
+        config.LICENSE_MODE !== "verifier" &&
+        config.CLOUD_SYNC_MODE !== "receiver",
+    }),
+  );
+  router.post(
+    "/login",
+    (req, res, next) => {
+      if (
+        config.LICENSE_MODE === "verifier" ||
+        config.CLOUD_SYNC_MODE === "receiver"
+      )
+        return res.status(403).json({
+          message: "Owner access is unavailable on school installations.",
+        });
+      next();
+    },
+    loginLimiter,
+    login("super_admin"),
+  );
   router.post("/school-login", loginLimiter, login("school_admin"));
+  router.post("/recovery-login", loginLimiter, async (req, res) => {
+    const input = loginSchema
+      .pick({ email: true, password: true })
+      .strict()
+      .parse(req.body);
+    const user = await User.findOne({
+      email: input.email,
+      role: "super_admin",
+    }).select("+passwordHash +sessionVersion");
+    if (
+      !user?.isActive ||
+      !(await temporaryRecoveryAccess(config, user, req)) ||
+      !(await bcrypt.compare(input.password, user.passwordHash))
+    )
+      return res
+        .status(403)
+        .json({
+          message:
+            "Temporary recovery sign-in is available only on an empty local replacement installation.",
+        });
+    return issueSession(res, user, "school-recovery");
+  });
   router.post("/teacher-login", loginLimiter, login("teacher"));
   router.post("/parent-login", loginLimiter, login("parent"));
   router.post("/student-login", loginLimiter, async (req, res) => {
@@ -233,7 +283,10 @@ export function authRoutes(config) {
   );
   router.get("/me", authenticate(config), (req, res) =>
     res.json({
-      user: publicUser(req.user),
+      user: {
+        ...publicUser(req.user),
+        ...(req.recoveryOnly ? { recoveryOnly: true } : {}),
+      },
       school: schoolBranding(req.school),
     }),
   );

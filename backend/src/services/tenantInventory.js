@@ -49,6 +49,7 @@ export const tenantModels = [
   "HomeworkAudit",
   "Announcement",
   "AnnouncementRead",
+  "NotificationRead",
   "AnnouncementAudit",
 ].map((name) => mongoose.model(name));
 export const inventory = new Map(
@@ -65,6 +66,7 @@ export const inventoryVersions = {
   homeworkaudits: 4,
   announcements: 5,
   announcementreads: 5,
+  notificationreads: 6,
   announcementaudits: 5,
 };
 const userFields = new Set(
@@ -93,7 +95,7 @@ const codePattern =
 export function checkManifest(manifest) {
   if (
     manifest.scope !== "school-v1" ||
-    ![1, 2, 3, 4, 5].includes(manifest.inventoryVersion) ||
+    ![1, 2, 3, 4, 5, 6].includes(manifest.inventoryVersion) ||
     !/^[a-f0-9]{24}$/.test(manifest.schoolId || "") ||
     !codePattern.test(manifest.schoolCode || "") ||
     !/^[a-f0-9]{24}$/.test(manifest.ownerId || "") ||
@@ -157,6 +159,8 @@ const aliases = {
   staffId: "Staff",
   classId: "SchoolClass",
   classIds: "SchoolClass",
+  targetClassIds: "SchoolClass",
+  recipientIds: "User",
   subjectId: "Subject",
   subjectIds: "Subject",
   sessionId: "AcademicSession",
@@ -315,6 +319,7 @@ export async function sourceSelection(db, schoolId) {
     "_tenantBackupJobs",
     "_tenantBackupAudit",
     "_tenantBackupLocks",
+    "_tenantBackupSchedules",
   ]);
   for (const c of await db.listCollections({}, { nameOnly: true }).toArray())
     if (
@@ -349,7 +354,7 @@ export async function sourceSelection(db, schoolId) {
         fail(409, "Assign a school backup owner and permanent code first.");
       Object.assign(manifest, {
         scope: "school-v1",
-        inventoryVersion: 5,
+        inventoryVersion: 6,
         schoolId: String(schoolId),
         schoolCode: school.schoolCode,
         ownerId: String(school.backupOwnerId),

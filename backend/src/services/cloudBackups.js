@@ -52,7 +52,12 @@ export class CloudBackupService {
     return this.database || mongoose.connection.db;
   }
   collection(name) {
-    return this.db.collection("_cloudBackup" + name);
+    return this.db.collection(
+      "_cloudBackup" + name,
+      this.config.CLOUD_BACKUP_MODE === "vault"
+        ? { writeConcern: { w: "majority", j: true, wtimeoutMS: 10000 } }
+        : {},
+    );
   }
   mode(mode) {
     if (this.config.CLOUD_BACKUP_MODE !== mode)
@@ -74,10 +79,22 @@ export class CloudBackupService {
     ]);
     await this.indexes;
   }
-  get verification() { return new EmailVerification({ collection: name => this.collection(name), send: message => this.mail(this.config,message), now: this.now }); }
-  challenge(...args) { return this.verification.challenge(...args); }
-  consume(...args) { return this.verification.consume(...args); }
-  throttle(...args) { return this.verification.throttle(...args); }
+  get verification() {
+    return new EmailVerification({
+      collection: (name) => this.collection(name),
+      send: (message) => this.mail(this.config, message),
+      now: this.now,
+    });
+  }
+  challenge(...args) {
+    return this.verification.challenge(...args);
+  }
+  consume(...args) {
+    return this.verification.consume(...args);
+  }
+  throttle(...args) {
+    return this.verification.throttle(...args);
+  }
   async rpc(input) {
     this.mode("vault");
     await this.ready();
@@ -100,6 +117,9 @@ export class CloudBackupService {
       return {
         email: state?.email || null,
         keyId: state?.keyId || null,
+        storage: "mongodb",
+        schoolCode,
+        maxArchiveBytes: MAX_CLOUD_ARCHIVE,
         backups: await this.list(schoolCode, undefined, true),
       };
     if (operation === "email.request") {
@@ -230,7 +250,13 @@ export class CloudBackupService {
         { _id: id },
         { $set: { status: "complete" } },
       );
-      return { complete: true, id };
+      return {
+        complete: true,
+        id,
+        bytes: archive.bytes,
+        sha256: archive.sha256,
+        storage: "mongodb",
+      };
     }
     fail(400, "Unsupported cloud operation.");
   }

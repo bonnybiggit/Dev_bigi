@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api, errorMessage } from "../lib/api";
+import BackupInspection, { backupSize } from "../components/BackupInspection";
+import SchoolBackupSchedule from "../components/SchoolBackupSchedule";
 import CloudBackups from "../components/CloudBackups";
 import BackButton from "../components/BackButton";
 export default function SchoolBackups({ replacement = false }) {
@@ -20,6 +22,9 @@ export default function SchoolBackups({ replacement = false }) {
     [notice, setNotice] = useState(""),
     [stage, setStage] = useState(null);
   const [reviewStage, setReviewStage] = useState(true);
+  const [inspection, setInspection] = useState(null),
+    [operation, setOperation] = useState(""),
+    [progress, setProgress] = useState(null);
   async function load() {
     const { data } = await api.get(base);
     setRows(data.backups);
@@ -43,17 +48,43 @@ export default function SchoolBackups({ replacement = false }) {
     passphrase,
     ...(replacement ? { archiveOwnerPassword } : {}),
   });
-  async function perform(work) {
+  async function perform(
+    work,
+    label = "Verifying encrypted archive and authorization...",
+  ) {
     setBusy(true);
+    setOperation(label);
+    setProgress(null);
     setError("");
     setNotice("");
     try {
       const refresh = await work();
-      if (refresh !== false) await load();
+      if (refresh !== false) {
+        try {
+          await load();
+        } catch {
+          setError(
+            "Operation completed, but the archive list could not refresh. Refresh the list to continue.",
+          );
+        }
+      }
     } catch (e) {
-      setError(errorMessage(e));
+      if (e.response?.data instanceof Blob) {
+        try {
+          setError(
+            JSON.parse(await e.response.data.text()).message ||
+              "Download failed. Your encrypted archive is retained.",
+          );
+        } catch {
+          setError(
+            "Download failed. Your encrypted archive is retained; retry when connected.",
+          );
+        }
+      } else setError(errorMessage(e));
     } finally {
       setBusy(false);
+      setOperation("");
+      setProgress(null);
       setPassword("");
       setPhrase("");
       setArchivePassword("");
@@ -64,15 +95,25 @@ export default function SchoolBackups({ replacement = false }) {
       const response = await api.post(
         `${base}/${selected}/download`,
         { currentPassword: password },
-        { responseType: "blob", timeout: 0 },
+        {
+          responseType: "blob",
+          timeout: 0,
+          onDownloadProgress: (e) =>
+            setProgress(
+              e.total ? Math.round((e.loaded / e.total) * 100) : null,
+            ),
+        },
       );
       const url = URL.createObjectURL(response.data),
         a = document.createElement("a");
       a.href = url;
       a.download = `${schoolCode || "School"}-${selected}.schooltenant`;
       a.click();
+      setNotice(
+        "Encrypted archive sent to your browser. Confirm the saved file in Downloads and keep its recovery passphrase separately.",
+      );
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-    });
+    }, "Checking integrity and downloading encrypted archive...");
   }
   return (
     <div className="backup-workspace" aria-busy={busy}>
@@ -101,11 +142,24 @@ export default function SchoolBackups({ replacement = false }) {
           {notice}
         </p>
       )}
+      {busy && (
+        <div className="backup-progress" role="status">
+          <p>{operation} Keep this page open.</p>
+          <progress
+            max="100"
+            value={progress ?? undefined}
+            aria-label={operation}
+          />
+          {progress !== null && <span>{progress}%</span>}
+        </div>
+      )}
+      {!replacement && <SchoolBackupSchedule base={base} />}
       <CloudBackups
         replacement={replacement}
         onImport={async (backup) => {
           await load();
           setSelected(backup.id);
+          setInspection(null);
           setStage(null);
         }}
       />
@@ -152,9 +206,14 @@ export default function SchoolBackups({ replacement = false }) {
             disabled={busy || !password || passphrase.length < 16}
             onClick={() =>
               perform(async () => {
+                setOperation(
+                  "Creating and verifying encrypted school archive...",
+                );
                 const { data } = await api.post(base, credentials(), {
                   timeout: 0,
                 });
+                setInspection(null);
+                setStage(null);
                 setSelected(data.backup.id);
                 setCode(data.backup.schoolCode);
                 setNotice(
@@ -169,6 +228,22 @@ export default function SchoolBackups({ replacement = false }) {
       </section>
       <section className="panel profile-panel">
         <h2>Encrypted archives</h2>
+        <button
+          className="btn secondary"
+          disabled={busy}
+          onClick={() => perform(async () => {}, "Refreshing archive list...")}
+        >
+          Refresh archives
+        </button>
+        {selected && (
+          <p>
+            {rows.find((r) => r.id === selected)?.schoolName ||
+              "Selected archive"}{" "}
+            - {backupSize(rows.find((r) => r.id === selected)?.bytes)} -{" "}
+            {rows.find((r) => r.id === selected)?.totalRecords ?? "Inspect for"}{" "}
+            records
+          </p>
+        )}
         <label>
           Import a school archive
           <input
@@ -182,8 +257,13 @@ export default function SchoolBackups({ replacement = false }) {
           disabled={busy || !file}
           onClick={() =>
             perform(async () => {
+              setOperation("Uploading encrypted school archive...");
               const { data } = await api.post(`${base}/upload`, file, {
                 headers: { "Content-Type": "application/octet-stream" },
+                onUploadProgress: (e) =>
+                  setProgress(
+                    e.total ? Math.round((e.loaded / e.total) * 100) : null,
+                  ),
                 timeout: 0,
               });
               setSelected(data.backup.id);
@@ -200,7 +280,9 @@ export default function SchoolBackups({ replacement = false }) {
           Select archive
           <select
             value={selected}
+            disabled={busy}
             onChange={(e) => {
+              setInspection(null);
               setSelected(e.target.value);
               setStage(null);
               setCode(
@@ -231,9 +313,10 @@ export default function SchoolBackups({ replacement = false }) {
             perform(async () => {
               const { data } = await api.post(
                 `${base}/${selected}/inspect`,
-                credentials(),
+                { ...credentials(), preview: true },
                 { timeout: 0 },
               );
+              setInspection(data.manifest);
               setCode(data.manifest.schoolCode);
               setNotice(
                 `Verified ${data.manifest.schoolCode}: ${data.manifest.collections.reduce((sum, c) => sum + c.count, 0)} records. No live records changed.`,
@@ -244,6 +327,7 @@ export default function SchoolBackups({ replacement = false }) {
           Inspect archive
         </button>
       </section>
+      <BackupInspection manifest={inspection} />
       <section className="panel profile-panel">
         <h2>Staged restoration</h2>
         <label>
@@ -260,6 +344,9 @@ export default function SchoolBackups({ replacement = false }) {
           }
           onClick={() =>
             perform(async () => {
+              setOperation(
+                "Verifying and staging an isolated recovery copy...",
+              );
               const { data } = await api.post(
                 `${base}/${selected}/stage`,
                 { ...credentials(), schoolCode },
@@ -321,6 +408,9 @@ export default function SchoolBackups({ replacement = false }) {
               }
               onClick={() =>
                 perform(async () => {
+                  setOperation(
+                    "Saving a pre-restore copy and activating this school restoration...",
+                  );
                   await api.post(
                     `${base}/${selected}/activate`,
                     { ...credentials(), schoolCode, confirmation, reason },

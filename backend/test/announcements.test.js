@@ -732,6 +732,66 @@ test("authentication, password setup, school status and trusted Origin apply to 
   await School.updateOne({ _id: a.school._id }, { $set: { status: "active" } });
 });
 
+test("administrator selectors intersect roles, classes and individuals without disclosing recipient directories", async () => {
+  const created = await create(
+    input({
+      title: "Selected student only",
+      recipientRoles: ["student"],
+      targetClassIds: [a.class.id],
+      recipientIds: [a.pupil.id],
+    }),
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const row = (await state(created.body.notice)).body.notice;
+  const own = await feed(a.pupil);
+  assert(own.body.records.some((r) => r._id === row._id));
+  assert.equal(
+    own.body.records.find((r) => r._id === row._id).recipientIds,
+    undefined,
+  );
+  for (const user of [a.parent, a.teacher, b.pupil])
+    assert(!(await feed(user)).body.records.some((r) => r._id === row._id));
+  const bell = await call("get", "/api/notifications", undefined, a.pupil);
+  const event = bell.body.records.find(
+    (r) => r.title === "Selected student only",
+  );
+  assert(event);
+  assert.equal(
+    (await call("get", "/api/notifications/" + event.key, undefined, a.parent))
+      .status,
+    404,
+  );
+  for (const target of [
+    { recipientIds: [b.pupil.id] },
+    { targetClassIds: [b.class.id] },
+    { recipientRoles: ["student"], recipientIds: [a.admin.id] },
+  ])
+    assert.equal((await create(input(target))).status, 400);
+  const allowed = await call("get", base() + "/context");
+  assert(allowed.body.recipients.every((u) => !u.email && !u.passwordHash));
+  assert(!allowed.body.recipients.some((u) => u._id === b.admin.id));
+  assert.equal(
+    (await create(classInput({ recipientIds: [a.pupil.id] }), a.teacher))
+      .status,
+    403,
+  );
+  const siblingClass = await SchoolClass.create({
+    schoolId: a.school._id,
+    name: "Primary 2",
+    arms: ["A"],
+    capacity: 30,
+  });
+  await Student.updateOne(
+    { _id: a.student._id },
+    { $set: { classId: siblingClass._id } },
+  );
+  assert(!(await feed(a.pupil)).body.records.some((r) => r._id === row._id));
+  await Student.updateOne(
+    { _id: a.student._id },
+    { $set: { classId: a.class._id } },
+  );
+});
+
 if (process.env.ANNOUNCEMENTS_BROWSER === "1")
   test(
     "notice publishing, mobile role feeds, read controls and per-child dashboard counts work in a browser",

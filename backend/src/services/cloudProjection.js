@@ -3,11 +3,12 @@ import { fail } from "./schoolConfiguration.js";
 import { MAX_SNAPSHOT } from "./cloudProtocol.js";
 import { validateStoredHomeworkFile } from "./homework.js";
 import { decodeLogo } from "./branding.js";
+import { z } from "zod";
 // Explicit portal-only projection. Administrative credentials, medical records,
 // admission files, audit archives and backup ownership/secrets never leave LAN.
 export const cloudFields = {
   School:
-    "schoolCode name city country address phone email logoUrl schoolType status studentFinanceEnabled",
+    "schoolCode name city country address phone email logoUrl schoolType status studentFinanceEnabled portalLicense",
   User: "name email phone role schoolId studentId guardianId staffId isActive mustChangePassword sessionVersion passwordHash",
   Student:
     "schoolId firstName middleName lastName admissionNumber classId arm sessionId admissionDate status",
@@ -21,17 +22,18 @@ export const cloudFields = {
   Staff: "schoolId fullName category status assignmentMode classIds subjectIds",
   TeacherAssignment:
     "schoolId staffId classId subjectId arm sessionId termId kind status",
-  Attendance: "schoolId kind personId date status sessionId classId arm",
+  Attendance:
+    "schoolId kind personId date status sessionId classId arm revision updatedAt",
   Invoice:
     "schoolId studentId sessionId termId classId reference studentName admissionNumber sessionName termName className currency lines billedMinor discountMinor adjustmentMinor paidMinor balanceMinor revision createdAt",
   Payment:
-    "schoolId studentId invoiceId reference requestKey amountMinor balanceAfterMinor periodLabel className paidOn methodName status invoiceReference studentName admissionNumber createdByName reversalReason reversedByName reversedAt createdAt",
+    "schoolId studentId invoiceId reference requestKey amountMinor balanceAfterMinor periodLabel className paidOn methodName status invoiceReference studentName admissionNumber createdByName reversalReason reversedByName reversedAt createdAt updatedAt",
   FeeClearance: "schoolId studentId sessionId termId enabled exempt",
   Examination:
     "schoolId name sessionId termId classId sessionName termName className status publicationNumber",
   ReportCard: "schoolId examinationId studentId publication snapshot createdAt",
   TimetableEntry:
-    "schoolId sessionId termId classId subjectId staffId arm kind day period startMinute endMinute className subjectName staffName status revision",
+    "schoolId sessionId termId classId subjectId staffId arm kind day period startMinute endMinute className subjectName staffName status revision updatedAt",
   HomeworkAssignment:
     "schoolId staffId sessionId termId classId subjectId arm title instructions deadline allowLate maxScore status revision cohortIds attachments className subjectName teacherName publishedAt updatedAt",
   HomeworkSubmission:
@@ -39,7 +41,7 @@ export const cloudFields = {
   HomeworkAttachment:
     "schoolId homeworkId submissionId studentId name contentType bytes sha256 data createdAt",
   Announcement:
-    "schoolId title body priority scope recipientRoles sessionId termId classId subjectId arm publishAt expiresAt status revision authorName authorRole staffId className subjectName sessionName termName updatedAt",
+    "schoolId title body priority scope recipientRoles targetClassIds recipientIds sessionId termId classId subjectId arm publishAt expiresAt status revision authorName authorRole staffId className subjectName sessionName termName updatedAt",
   AnnouncementRead: "schoolId noticeId userId childId version read readAt",
   SchoolLogo: "schoolId contentType data",
 };
@@ -64,7 +66,12 @@ export async function portalProjection(
     if (name === "Examination") filter.status = "published";
     if (name === "HomeworkAssignment")
       filter.status = { $in: ["published", "closed"] };
-    if (name === "Announcement") filter.status = "published";
+    if (name === "Announcement") {
+      filter.status = "published";
+      filter.privateOwner = { $ne: true };
+      filter.authorRole = { $in: ["school_admin", "teacher"] };
+      filter.recipientRoles = { $in: ["student", "parent"] };
+    }
     if (name === "ReportCard")
       filter.$or = payload.Examination.map((e) => ({
         examinationId: e._id,
@@ -121,8 +128,15 @@ export async function portalProjection(
   payload.HomeworkAttachment = payload.HomeworkAttachment.filter((f) =>
     files.has(String(f._id)),
   );
-  const notices = new Set(payload.Announcement.map((n) => String(n._id)));
   const accounts = new Set(payload.User.map((u) => String(u._id)));
+  payload.Announcement = payload.Announcement.filter((row) => {
+    if (!row.recipientIds?.length) return true;
+    row.recipientIds = row.recipientIds.filter((id) =>
+      accounts.has(String(id)),
+    );
+    return row.recipientIds.length > 0;
+  });
+  const notices = new Set(payload.Announcement.map((n) => String(n._id)));
   payload.AnnouncementRead = payload.AnnouncementRead.filter(
     (r) => notices.has(String(r.noticeId)) && accounts.has(String(r.userId)),
   );
@@ -151,6 +165,18 @@ export function validateProjection(payload, peer) {
       )
         fail(400, "Invalid cloud record fields or identity.");
       ids.add(String(row._id));
+      if (name === "School" && row.portalLicense !== undefined) {
+        const license = z
+          .object({
+            state: z.string().min(1).max(32),
+            readOnly: z.boolean(),
+            expiresAt: z.iso.datetime().nullable(),
+            reminder: z.string().max(500).nullable(),
+          })
+          .strict()
+          .safeParse(row.portalLicense);
+        if (!license.success) fail(400, "Invalid portal license metadata.");
+      }
       if (
         name === "School"
           ? String(row._id) !== peer.schoolId ||
@@ -196,6 +222,28 @@ export function validateProjection(payload, peer) {
         fail(403, "Draft homework rejected.");
       if (name === "Announcement" && row.status !== "published")
         fail(403, "Draft notice rejected.");
+      if (name === "Announcement") {
+        if (
+          !["school_admin", "teacher"].includes(row.authorRole) ||
+          !Array.isArray(row.recipientRoles) ||
+          !row.recipientRoles.some((role) =>
+            ["student", "parent"].includes(role),
+          )
+        )
+          fail(403, "Private notices cannot enter a portal replica.");
+        for (const [field, max] of [
+          ["recipientIds", 200],
+          ["targetClassIds", 100],
+        ]) {
+          if (
+            row[field] !== undefined &&
+            (!Array.isArray(row[field]) ||
+              row[field].length > max ||
+              new Set(row[field].map(String)).size !== row[field].length)
+          )
+            fail(400, "Invalid notice recipient selectors.");
+        }
+      }
     }
   }
   if (payload.School.length !== 1)
@@ -222,6 +270,8 @@ export function validateProjection(payload, peer) {
     submissionId: "HomeworkSubmission",
     noticeId: "Announcement",
     userId: "User",
+    recipientIds: "User",
+    targetClassIds: "SchoolClass",
     childId: "Student",
     cohortIds: "Student",
     attachments: "HomeworkAttachment",

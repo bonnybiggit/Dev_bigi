@@ -12,7 +12,9 @@ contextBridge.exposeInMainWorld(
     removeFirewall: () => ipcRenderer.invoke("preview:firewall", true),
     configure: (connection) =>
       ipcRenderer.invoke("preview:configure", connection),
-    exportRoot: () => ipcRenderer.invoke("preview:export-root"),
+    openConnection: () => ipcRenderer.invoke("preview:open-connection"),
+    exportRoot: (format = "cer") =>
+      ipcRenderer.invoke("preview:export-root", format),
     activateRecovery: (database, password) =>
       ipcRenderer.invoke("preview:activate-recovery", { database, password }),
     onStatus: (callback) => {

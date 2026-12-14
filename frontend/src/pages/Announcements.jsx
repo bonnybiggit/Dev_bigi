@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { api, errorMessage } from "../lib/api";
 import Pagination from "../components/Pagination";
+import ChoiceField from "../components/ChoiceField";
+import SelectionList from "../components/SelectionList";
 import { useCloudAccess } from "../context/CloudAccessContext";
 const dateInput = (value) => {
   const d = new Date(value);
@@ -137,6 +139,8 @@ export default function Announcements({ role = "student" }) {
       priority: value?.priority || "normal",
       scope: value?.scope || (admin ? "school" : "class"),
       recipientRoles: value?.recipientRoles || ["student", "parent"],
+      targetClassIds: value?.targetClassIds || [],
+      recipientIds: value?.recipientIds || [],
       sessionId: value?.sessionId || context?.sessions?.[0]?._id || "",
       termId: value?.termId || "",
       classId: value?.classId || "",
@@ -173,6 +177,13 @@ export default function Announcements({ role = "student" }) {
         priority: form.priority,
         scope: form.scope,
         recipientRoles: form.recipientRoles,
+        ...(admin
+          ? {
+              targetClassIds:
+                form.scope === "school" ? form.targetClassIds : [],
+              recipientIds: form.recipientIds,
+            }
+          : {}),
         publishAt: new Date(form.publishAt).toISOString(),
         expiresAt: form.expiresAt
           ? new Date(form.expiresAt).toISOString()
@@ -480,32 +491,13 @@ export default function Announcements({ role = "student" }) {
                 />
               </label>
             </div>
-            <fieldset>
-              <legend>Recipient roles</legend>
-              {context.roles
-                .filter(
-                  (r) =>
-                    editing?.authorRole !== "teacher" ||
-                    ["student", "parent"].includes(r),
-                )
-                .map((r) => (
-                  <label className="notice-role" key={r}>
-                    <input
-                      type="checkbox"
-                      checked={form.recipientRoles.includes(r)}
-                      onChange={(e) =>
-                        update(
-                          "recipientRoles",
-                          e.target.checked
-                            ? [...form.recipientRoles, r]
-                            : form.recipientRoles.filter((v) => v !== r),
-                        )
-                      }
-                    />
-                    {r.replace("_", " ")}
-                  </label>
-                ))}
-            </fieldset>
+            <fieldset className="recipient-roles"><legend>Recipient roles</legend><div className="choice-grid">
+              {context.roles.filter(r=>editing?.authorRole!=="teacher"||["student","parent"].includes(r)).map(r=><ChoiceField key={r} checked={form.recipientRoles.includes(r)} onChange={e=>update("recipientRoles",e.target.checked?[...form.recipientRoles,r]:form.recipientRoles.filter(v=>v!==r))}>{r.replace("_"," ")}</ChoiceField>)}
+            </div></fieldset>
+            {admin && editing?.authorRole!=="teacher" && <>
+              {form.scope==="school" && <SelectionList title="Classes (optional)" hint="Leave empty for all classes. Selected classes narrow the recipient roles." options={context.classes.map(c=>({value:c._id,label:c.name}))} values={form.targetClassIds} onChange={v=>update("targetClassIds",v)} limit={100}/>}
+              <SelectionList title="Individuals (optional)" hint="Leave empty for everyone matching the roles and classes. Selected people must also match that scope." options={(context.recipients||[]).filter(u=>form.recipientRoles.includes(u.role)||form.recipientIds.includes(u._id)).map(u=>({value:u._id,label:u.name,description:u.role.replace("_"," ")}))} values={form.recipientIds} onChange={v=>update("recipientIds",v)}/>
+            </>}
             <label>
               Reason
               <input

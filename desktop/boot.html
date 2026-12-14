@@ -2,9 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'"
+      content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:"
     />
     <title>Opening BigiSchool</title>
     <link rel="icon" href="../branding/icon.svg" type="image/svg+xml" />
@@ -76,6 +77,36 @@
       footer a {
         color: inherit;
       }
+      * {
+        box-sizing: border-box;
+      }
+      #lan-qr {
+        max-width: 100%;
+        height: auto;
+        background: white;
+      }
+      #lan-url,
+      li {
+        overflow-wrap: anywhere;
+      }
+      li {
+        margin-bottom: 12px;
+        line-height: 1.6;
+      }
+      @media (max-width: 700px) {
+        body {
+          padding: 12px;
+        }
+        main {
+          margin: 12px auto;
+          padding: 18px;
+        }
+        input,
+        select,
+        textarea {
+          width: 100%;
+        }
+      }
       [hidden] {
         display: none !important;
       }
@@ -113,9 +144,12 @@
         <button id="retry" disabled>Try again</button>
       </div>
       <details id="advanced">
-        <summary>
-          Connect to an existing school or change connection settings
-        </summary>
+        <summary>Connection setup: Main Server or LAN Client</summary>
+        <p id="mode-help">
+          Choose Main Server on the PC holding your school records. Choose LAN
+          Client on another PC; it uses the existing server without starting a
+          database.
+        </p>
         <p id="error-detail" hidden></p>
         <form id="connection">
           <fieldset id="connection-fields" disabled>
@@ -132,8 +166,8 @@
               <label
                 >School server HTTPS address<input
                   id="server-url"
-                  type="url"
-                  placeholder="https://192.168.1.10:5443"
+                  type="text"
+                  placeholder="192.168.1.10 or https://192.168.1.10:5443"
                   size="44" /></label
               ><span
                 >On a Main Server, leave this blank to detect its private LAN
@@ -174,7 +208,21 @@
         </button>
         <p id="remove-firewall-status" role="status"></p>
         <section id="lan-info" hidden>
-          <h2>Main Server identity</h2>
+          <h2>Phone and LAN access</h2>
+          <p id="lan-ready" role="status">
+            Main Server ready. Devices must use the same trusted school
+            Wi-Fi/LAN.
+          </p>
+          <img
+            id="lan-qr"
+            width="256"
+            height="256"
+            alt="Scan to open the school HTTPS portal after installing its certificate"
+          />
+          <p>
+            Install and verify the public school root certificate first, then
+            scan this QR code. The QR contains only the HTTPS portal address.
+          </p>
           <p id="lan-url"></p>
           <p>Desktop client certificate fingerprint:</p>
           <textarea id="lan-fingerprint" readonly rows="3" cols="56"></textarea>
@@ -184,7 +232,34 @@
           ><button id="export-root" disabled>
             Export public root certificate
           </button>
+          <button id="export-ios" disabled>
+            Export iPhone/iPad certificate profile
+          </button>
           <p id="root-export" role="status"></p>
+          <ol>
+            <li>
+              Export the public certificate or iPhone/iPad profile. Transfer it
+              directly to the phone by USB, AirDrop, or a school-managed secure
+              channel. Compare its SHA-256 fingerprint with the Main Server
+              before trusting it.
+            </li>
+            <li>
+              Android: in Settings, search for Install certificate, choose CA
+              certificate, and select the exported .cer file. Menu names vary by
+              device.
+            </li>
+            <li>
+              iPhone/iPad: install the exported profile in Settings, General,
+              VPN &amp; Device Management. Then enable this school root under
+              General, About, Certificate Trust Settings.
+            </li>
+            <li>
+              Open the exact HTTPS address above on the same LAN. If a
+              certificate warning remains, stop and check trust, date/time,
+              address and fingerprint with the server operator. Never bypass the
+              warning.
+            </li>
+          </ol>
           <p>
             Verify the fingerprint before trusting a certificate. Never share
             private keys, database settings or recovery credentials.

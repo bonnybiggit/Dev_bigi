@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes, Outlet } from "react-router-dom";
+import { Navigate, Route, Routes, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
 const AdmissionApplications = lazy(
   () => import("./pages/AdmissionApplications"),
@@ -22,6 +22,8 @@ const ParentPortal = lazy(() => import("./pages/ParentPortal"));
 const Timetable = lazy(() => import("./pages/Timetable"));
 const Homework = lazy(() => import("./pages/Homework"));
 import Register from "./pages/Register";
+import RecoveryLogin from "./pages/RecoveryLogin";
+import PortalSelection from "./pages/PortalSelection";
 import Login from "./pages/Login";
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Backups = lazy(() => import("./pages/Backups"));
@@ -58,6 +60,9 @@ const Modules = lazy(() => import("./pages/Modules"));
 import { CloudAccessProvider } from "./context/CloudAccessContext";
 function Protected({ role, passwordPage = false }) {
   const { user, loading, loginPath } = useAuth();
+  const location = useLocation();
+  if (user?.recoveryOnly && location.pathname !== "/school-recovery")
+    return <Navigate to="/school-recovery" replace />;
   if (loading)
     return <div className="screen-loading">Opening your workspace…</div>;
   if (!user)
@@ -65,6 +70,9 @@ function Protected({ role, passwordPage = false }) {
       <Navigate
         to={
           loginPath ||
+          (location.pathname === "/school-recovery"
+            ? "/recovery-login"
+            : null) ||
           (role === "parent"
             ? "/parent-login"
             : role === "student"
@@ -99,6 +107,8 @@ export default function App() {
         >
           <Routes>
             <Route path="/register" element={<Register />} />
+            <Route path="/recovery-login" element={<RecoveryLogin />} />
+            <Route path="/portals" element={<PortalSelection />} />
             <Route path="/login" element={<Login />} />
             <Route path="/school-login" element={<Login schoolLogin />} />
             <Route path="/student-login" element={<StudentLogin />} />

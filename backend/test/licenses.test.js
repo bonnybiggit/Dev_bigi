@@ -510,13 +510,11 @@ test("active and grace-period writes work; expired school writes fail while view
   const target = mongoose.connection.getClient().db(database);
   await target.collection("schools").insertMany(await School.find({}).lean());
   await target.collection("users").insertOne(owner.toObject());
-  await target
-    .collection("_recoveryProof")
-    .insertOne({
-      _id: "verified",
-      targetDatabase: database,
-      schoolIds: [String(school._id), String(otherSchool._id)],
-    });
+  await target.collection("_recoveryProof").insertOne({
+    _id: "verified",
+    targetDatabase: database,
+    schoolIds: [String(school._id), String(otherSchool._id)],
+  });
   const activation = await call(
     app,
     owner,
@@ -525,7 +523,7 @@ test("active and grace-period writes work; expired school writes fail while view
     { database, password },
   );
   assert.equal(activation.status, 403);
-  assert.equal(activation.body.code, "LICENSE_READ_ONLY");
+  assert.match(activation.body.message, /Owner access is unavailable/);
 });
 test("license gate applies to every school role and platform school writes without blocking portability or password recovery", async () => {
   for (const role of ["school_admin", "teacher", "student", "parent"]) {
@@ -544,7 +542,7 @@ test("license gate applies to every school role and platform school writes witho
   ]) {
     const response = await call(app, owner, "put", url, {});
     assert.equal(response.status, 403);
-    assert.equal(response.body.code, "LICENSE_READ_ONLY");
+    assert.match(response.body.message, /Owner access is unavailable/);
   }
   for (const [method, url] of [
     ["GET", "/api/school/reports/export.csv"],
@@ -631,13 +629,11 @@ test("full recovery preserves current signed license and clock instead of restor
     .db("milestone19_license_recovery_test");
   await target.collection("schools").insertOne(school.toObject());
   const id = `${config.LICENSE_INSTALLATION_ID}:${school.schoolCode}`;
-  await target
-    .collection("_licenseInstalled")
-    .insertOne({
-      _id: id,
-      token: initial.token,
-      serial: initial.payload.serial,
-    });
+  await target.collection("_licenseInstalled").insertOne({
+    _id: id,
+    token: initial.token,
+    serial: initial.payload.serial,
+  });
   await verifier.prepareRecovery(target, owner);
   const installed = await target
     .collection("_licenseInstalled")

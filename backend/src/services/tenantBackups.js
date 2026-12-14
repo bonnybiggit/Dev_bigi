@@ -24,6 +24,8 @@ import {
 } from "./tenantInventory.js";
 import { fail } from "./schoolConfiguration.js";
 import { LicenseService } from "./licenses.js";
+import { backupPreviewRecord } from "./backupPreview.js";
+import { TenantBackupScheduler } from "./tenantBackupSchedule.js";
 const { BSON } = mongoose.mongo;
 const oid = (id) => new mongoose.Types.ObjectId(id);
 export class TenantBackupService {
@@ -32,6 +34,8 @@ export class TenantBackupService {
     {
       client,
       licenses = new LicenseService(config),
+      protect,
+      now,
       folder = config.TENANT_BACKUP_DIRECTORY ||
         path.resolve(".local/tenant-backups"),
     } = {},
@@ -40,6 +44,7 @@ export class TenantBackupService {
     this.licenses = licenses;
     this.folder = folder;
     this.config = config;
+    this.scheduler = new TenantBackupScheduler(this, { protect, now });
   }
   async ready() {
     if (this.config.TENANT_BACKUPS_ENABLED === false)
@@ -198,6 +203,13 @@ export class TenantBackupService {
       kind: row.kind,
       createdAt: row.createdAt,
       schoolCode: row.manifest?.schoolCode,
+      schoolName:
+        row.manifest?.school?.name || row.manifest?.schools?.[0]?.name,
+      archiveCreatedAt: row.manifest?.createdAt,
+      totalRecords: row.manifest?.collections?.reduce(
+        (total, c) => total + c.count,
+        0,
+      ),
       bytes: row.bytes,
       sha256: row.sha256,
       stageId: row.stageId,
@@ -270,8 +282,10 @@ export class TenantBackupService {
       fail(400, "Archive file integrity check failed.");
     return file;
   }
-  async inspect(file, passphrase) {
+  async inspect(file, passphrase, { preview = false } = {}) {
     const sets = newSets();
+    const previews = {};
+    let school;
     let current,
       manifest,
       owner,
@@ -296,6 +310,11 @@ export class TenantBackupService {
           fail(400, "School archive exceeds the validation record limit.");
         const row = BSON.deserialize(entry.data, { promoteValues: false });
         recordIdentity(current, row, manifest, sets);
+        if (current === "schools") school = backupPreviewRecord(current, row);
+        if (preview && (previews[current]?.length || 0) < 5) {
+          const sample = backupPreviewRecord(current, row);
+          if (sample) (previews[current] ||= []).push(sample);
+        }
         if (current === "users" && String(row._id) === manifest.ownerId)
           owner = row;
       }
@@ -323,7 +342,12 @@ export class TenantBackupService {
           sets,
         );
     });
-    return { ...result, ownerPasswordHash: owner.passwordHash };
+    return {
+      ...result,
+      school,
+      ...(preview ? { previews } : {}),
+      ownerPasswordHash: owner.passwordHash,
+    };
   }
   async stage(id, schoolId, actor, input, replacement = false) {
     await this.ready();
@@ -572,6 +596,16 @@ export class TenantBackupService {
                 if (batch.length)
                   await this.db.collection(name).insertMany(batch, { session });
               }
+              await this.db
+                .collection("_tenantBackupSchedules")
+                .updateOne(
+                  { _id: manifest.schoolId },
+                  {
+                    $set: { enabled: false, reconfigureRequired: true },
+                    $unset: { protectedSecret: "" },
+                  },
+                  { session },
+                );
               await this.jobs.updateOne(
                 { _id: id, status: "staged" },
                 {

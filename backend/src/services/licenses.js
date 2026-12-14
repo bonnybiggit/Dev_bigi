@@ -125,11 +125,13 @@ export class LicenseService {
                 400,
                 "A pilot extension must retain its installation and extend the expiry.",
               );
-            startsAt =
-              previous && +new Date(previous.expiresAt) + 7 * DAY > +now
-                ? previous.startsAt
-                : p.startsAt;
+            startsAt = previous ? previous.startsAt : p.startsAt;
             expiresAt = p.expiresAt;
+            if (+new Date(expiresAt) - +new Date(startsAt) > 366 * DAY)
+              fail(
+                400,
+                "A pilot, including extensions, cannot exceed one term of at most 366 days.",
+              );
           } else {
             if (!plan.trialDays)
               fail(400, "This package does not offer a trial.");
@@ -255,17 +257,15 @@ export class LicenseService {
       this.config.LICENSE_MODE !== "issuer"
     )
       fail(403, "Automatic trial policy is disabled.");
-    const owner = await this.db
-      .collection("users")
-      .findOne(
-        {
-          _id: new mongoose.Types.ObjectId(this.config.LICENSE_OWNER_ID),
-          role: "super_admin",
-          isActive: true,
-          mustChangePassword: false,
-        },
-        { session },
-      );
+    const owner = await this.db.collection("users").findOne(
+      {
+        _id: new mongoose.Types.ObjectId(this.config.LICENSE_OWNER_ID),
+        role: "super_admin",
+        isActive: true,
+        mustChangePassword: false,
+      },
+      { session },
+    );
     if (!owner) fail(409, "The configured platform owner is unavailable.");
     const plan = await this.table("Packages").findOne(
       { _id: this.config.SELF_REGISTRATION_PACKAGE_ID, enabled: true },
@@ -502,6 +502,7 @@ export function licenseWriteExempt(req) {
   return (
     ["GET", "HEAD", "OPTIONS"].includes(req.method) ||
     /^\/api\/auth\/(?:logout|change-password)$/.test(path) ||
+    path === "/api/notifications/read" ||
     ["/api/licenses/import", "/api/licenses/activate"].includes(path) ||
     (req.method === "POST" &&
       /^\/api\/school\/documents\/[a-f0-9]{24}\/prepare-print$/.test(path)) ||

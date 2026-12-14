@@ -22,6 +22,23 @@ export function licenseRoutes(config, service) {
   );
   router.use(authenticate(config));
   router.get("/status", async (req, res) => {
+    if (config.CLOUD_SYNC_MODE === "receiver") {
+      const row = await req.app.locals.cloudSync.replicaStatus(
+        req.user.schoolId,
+      );
+      const meta = await req.app.locals.cloudSync.db
+        .collection("_cloudSyncReplica")
+        .findOne({ _id: String(req.user.schoolId) });
+      const license = meta?.license;
+      return res.json({
+        state: license?.state || "unavailable",
+        readOnly: true,
+        reminder: license?.reminder || null,
+        license: license?.expiresAt ? { expiresAt: license.expiresAt } : null,
+        onlineActivation: false,
+        syncedAt: row.syncedAt,
+      });
+    }
     const onlineActivation = Boolean(
       config.LICENSE_ACTIVATION_URL || config.LICENSE_MODE === "issuer",
     );

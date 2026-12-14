@@ -9,6 +9,7 @@ import {
   sendPacket,
 } from "./cloudProtocol.js";
 import { fail } from "./schoolConfiguration.js";
+import { LicenseService } from "./licenses.js";
 const EJSON = mongoose.mongo.BSON.EJSON;
 const oid = (s) => new mongoose.Types.ObjectId(s);
 export async function assertReplicaFresh(config, schoolId) {
@@ -34,6 +35,21 @@ export async function assertReplicaFresh(config, schoolId) {
       "CLOUD_REPLICA_STALE",
     );
   return row.capturedAt;
+}
+export function replicaFreshness(row, now = new Date()) {
+  const capturedAt = row?.capturedAt ? new Date(row.capturedAt) : null;
+  const age = capturedAt ? +now - +capturedAt : null;
+  return {
+    syncedAt: capturedAt?.toISOString() || null,
+    appliedAt: row?.appliedAt || null,
+    revision: row?.revision || 0,
+    ageSeconds: age === null ? null : Math.max(0, Math.floor(age / 1000)),
+    expiresAt: capturedAt
+      ? new Date(+capturedAt + MAX_AGE).toISOString()
+      : null,
+    maxAgeSeconds: MAX_AGE / 1000,
+    stale: age === null || age > MAX_AGE || age < -30000,
+  };
 }
 export class CloudSyncService {
   constructor(
@@ -64,16 +80,14 @@ export class CloudSyncService {
     const school = await this.db
       .collection("schools")
       .findOne({ _id: user.schoolId });
-    const currentUser = await this.db
-      .collection("users")
-      .findOne({
-        _id: user._id,
-        schoolId: user.schoolId,
-        role: "school_admin",
-        isActive: true,
-        mustChangePassword: { $ne: true },
-        sessionVersion: user.sessionVersion || 0,
-      });
+    const currentUser = await this.db.collection("users").findOne({
+      _id: user._id,
+      schoolId: user.schoolId,
+      role: "school_admin",
+      isActive: true,
+      mustChangePassword: { $ne: true },
+      sessionVersion: user.sessionVersion || 0,
+    });
     if (
       user.role !== "school_admin" ||
       !currentUser ||
@@ -100,6 +114,27 @@ export class CloudSyncService {
       attempts: row?.attempts || 0,
       lastSuccess: row?.lastSuccess || null,
       nextAttempt: row?.nextAttempt || null,
+      paired: Boolean(
+        this.config.CLOUD_SYNC_PEERS?.some(
+          (p) => p.schoolId === String(schoolId),
+        ),
+      ),
+      schoolCode:
+        this.config.CLOUD_SYNC_PEERS?.find(
+          (p) => p.schoolId === String(schoolId),
+        )?.schoolCode || null,
+      portalUrl: this.config.CLOUD_SYNC_URL
+        ? `${this.config.CLOUD_SYNC_URL}/portals?school=${encodeURIComponent(String(schoolId))}`
+        : null,
+      lastCapturedAt: row?.lastCapturedAt || row?.pending?.capturedAt || null,
+      pendingSince: row?.pending?.capturedAt || null,
+      expiresAt: row?.lastCapturedAt
+        ? new Date(+new Date(row.lastCapturedAt) + MAX_AGE)
+        : null,
+      refreshDue: Boolean(
+        row?.lastCapturedAt &&
+        +this.now() - +new Date(row.lastCapturedAt) > MAX_AGE - 60000,
+      ),
       endpoint: this.config.CLOUD_SYNC_URL,
     };
   }
@@ -117,6 +152,8 @@ export class CloudSyncService {
         $set: {
           enabled,
           sourceId: peer.sourceId,
+          enabledBy: user._id,
+          nextAttempt: this.now(),
           status: enabled
             ? current?.status === "conflict"
               ? "conflict"
@@ -125,9 +162,28 @@ export class CloudSyncService {
         },
         $setOnInsert: { revision: 0, attempts: 0 },
       },
-      { upsert: true },
+      { upsert: true, writeConcern: { w: "majority", j: true } },
     );
     return this.status(peer.schoolId);
+  }
+  async replicaStatus(schoolId) {
+    const peer = this.config.CLOUD_SYNC_PEERS?.find(
+      (p) => p.schoolId === String(schoolId),
+    );
+    const row =
+      peer &&
+      (await this.db.collection("_cloudSyncReplica").findOne({
+        _id: String(schoolId),
+        sourceId: peer.sourceId,
+        schoolCode: peer.schoolCode,
+      }));
+    return {
+      mode: "receiver",
+      readOnly: true,
+      schoolId: String(schoolId),
+      paired: Boolean(peer),
+      ...replicaFreshness(row, this.now()),
+    };
   }
   async receiverReady() {
     if (this.config.CLOUD_SYNC_MODE !== "receiver")
@@ -230,7 +286,12 @@ export class CloudSyncService {
               fail(409, "Cloud school already exists outside this pairing.");
             await collection.deleteMany(own, { session: transaction });
             if (rows.length)
-              await collection.insertMany(rows, { session: transaction });
+              await collection.insertMany(
+                name === "School"
+                  ? rows.map(({ portalLicense: _license, ...row }) => row)
+                  : rows,
+                { session: transaction },
+              );
           }
           await meta.replaceOne(
             { _id: peer.schoolId },
@@ -243,6 +304,7 @@ export class CloudSyncService {
               digest,
               capturedAt,
               appliedAt: this.now(),
+              license: payload.School[0].portalLicense || null,
             },
             { session: transaction, upsert: true },
           );
@@ -252,7 +314,10 @@ export class CloudSyncService {
             digest,
           };
         },
-        { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" } },
+        {
+          readConcern: { level: "snapshot" },
+          writeConcern: { w: "majority", j: true },
+        },
       );
       return result;
     } finally {
@@ -301,6 +366,21 @@ export class CloudSyncService {
         .findOne({ _id: oid(peer.schoolId) });
       if (!school || school.schoolCode !== peer.schoolCode)
         fail(409, "School identity changed.");
+      if (
+        row.enabledBy &&
+        String(row.enabledBy) !== String(school.backupOwnerId)
+      )
+        fail(403, "Synchronization consent owner changed.");
+      if (
+        !(await this.db.collection("users").findOne({
+          _id: school.backupOwnerId,
+          schoolId: school._id,
+          role: "school_admin",
+          isActive: true,
+          mustChangePassword: { $ne: true },
+        }))
+      )
+        fail(403, "Synchronization consent owner is inactive.");
       let packet = row.pending;
       if (!packet) {
         const transaction = this.db.client.startSession();
@@ -313,6 +393,16 @@ export class CloudSyncService {
                 transaction,
                 this.db,
               );
+              const license = await new LicenseService(this.config, {
+                db: this.db,
+                now: this.now,
+              }).status(peer.schoolCode);
+              payload.School[0].portalLicense = {
+                state: license.state,
+                readOnly: Boolean(license.readOnly),
+                expiresAt: license.license?.expiresAt || null,
+                reminder: license.reminder || null,
+              };
               validateProjection(payload, peer);
               packet = sealSnapshot(
                 peer,
@@ -330,7 +420,7 @@ export class CloudSyncService {
             },
             {
               readConcern: { level: "snapshot" },
-              writeConcern: { w: "majority" },
+              writeConcern: { w: "majority", j: true },
             },
           );
         } finally {
@@ -353,9 +443,15 @@ export class CloudSyncService {
             revision: packet.revision,
             attempts: 0,
             lastSuccess: this.now(),
+            lastCapturedAt: new Date(packet.capturedAt),
             status: "synchronized",
             lastError: null,
-            nextAttempt: new Date(+this.now() + 60000),
+            nextAttempt: new Date(
+              +this.now() +
+                (+this.now() - +new Date(packet.capturedAt) > MAX_AGE - 60000
+                  ? 0
+                  : 60000),
+            ),
           },
           $unset: { pending: "" },
         },
@@ -384,7 +480,10 @@ export class CloudSyncService {
                       ? "PAIRING_OR_DATA_REJECTED"
                       : "CLOUD_UNAVAILABLE",
             nextAttempt: new Date(
-              +this.now() + Math.min(300000, 1000 * 2 ** Math.min(attempts, 9)),
+              +this.now() +
+                (error.status === 410
+                  ? 0
+                  : Math.min(300000, 1000 * 2 ** Math.min(attempts, 9))),
             ),
           },
           ...(error.status === 410 ? { $unset: { pending: "" } } : {}),
@@ -409,7 +508,15 @@ export class CloudSyncService {
         for (const peer of this.config.CLOUD_SYNC_PEERS || []) {
           if (stopped) break;
           try {
-            await this.push(peer.schoolId);
+            const result = await this.push(peer.schoolId);
+            if (
+              result.enabled &&
+              ((result.refreshDue &&
+                !result.pending &&
+                result.status === "synchronized") ||
+                result.lastError === "EXPIRED_SNAPSHOT")
+            )
+              await this.push(peer.schoolId);
           } catch {
             /* LAN operation never depends on cloud availability. */
           }

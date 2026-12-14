@@ -24,6 +24,32 @@ export function brandingRoutes(config = {}) {
     next();
   });
   // Deliberately public identity only: required before authentication on school login pages.
+  router.get("/installation", async (_req, res) => {
+    // Never choose a tenant for a shared issuer or cloud receiver.
+    if (
+      config.CLOUD_SYNC_MODE === "receiver" ||
+      config.LICENSE_MODE === "issuer" ||
+      (config.LICENSE_MODE !== "verifier" && config.DESKTOP_MODE !== true)
+    )
+      return res.json({ school: null, schoolId: null });
+    const installation = await School.db.db
+      .collection("_desktopInstallation")
+      .findOne({ _id: "installation" });
+    let school;
+    if (installation?.schoolId)
+      school = await School.findOne({
+        _id: installation.schoolId,
+        status: "active",
+      });
+    else {
+      const candidates = await School.find({ status: "active" }).limit(2);
+      if (candidates.length === 1) school = candidates[0];
+    }
+    res.json({
+      school: schoolBranding(school),
+      schoolId: school ? String(school._id) : null,
+    });
+  });
   router.get("/schools/:schoolId", async (req, res) => {
     const identity = z
       .union([objectId, schoolCodeInput])
@@ -36,7 +62,7 @@ export function brandingRoutes(config = {}) {
     });
     if (!school) fail(404, "School branding not found.");
     await assertReplicaFresh(config, String(school._id));
-    res.json({ school: schoolBranding(school) });
+    res.json({ school: schoolBranding(school), schoolId: String(school._id) });
   });
   router.get("/schools/:schoolId/logos/:logoId", async (req, res) => {
     const schoolId = objectId.parse(req.params.schoolId),

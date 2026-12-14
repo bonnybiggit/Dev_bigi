@@ -207,6 +207,7 @@ async function ensureTls(root, serverUrl, password, address) {
     certificate,
     rootCertificate,
     rootFingerprint: ca.fingerprint256.replaceAll(":", ""),
+    expiresAt: new Date(cert.validTo).toISOString(),
   };
   require("node:tls").createSecureContext(result);
   return result;
@@ -217,8 +218,36 @@ function exportRootCertificate(source, destination, expectedFingerprint) {
   if (fingerprint !== expectedFingerprint)
     throw new Error("Root certificate fingerprint changed; export refused.");
   // Never overwrite existing files, especially anything inside persistent data.
-  fs.writeFileSync(destination, cert.raw, { flag: "wx" });
-  const exported = new X509Certificate(fs.readFileSync(destination));
+  const ios = destination.toLowerCase().endsWith(".mobileconfig");
+  const profile = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>PayloadType</key><string>Configuration</string>
+<key>PayloadVersion</key><integer>1</integer>
+<key>PayloadIdentifier</key><string>local.bigischool.lan.${fingerprint.toLowerCase()}</string>
+<key>PayloadUUID</key><string>${randomUUID()}</string>
+<key>PayloadDisplayName</key><string>BigiSchool LAN Certificate</string>
+<key>PayloadDescription</key><string>Trust only after comparing the root SHA-256 fingerprint with your school Main Server. This profile contains one public CA certificate.</string>
+<key>PayloadRemovalDisallowed</key><false/>
+<key>PayloadContent</key><array><dict>
+<key>PayloadType</key><string>com.apple.security.root</string>
+<key>PayloadVersion</key><integer>1</integer>
+<key>PayloadIdentifier</key><string>local.bigischool.lan.root.${fingerprint.toLowerCase()}</string>
+<key>PayloadUUID</key><string>${randomUUID()}</string>
+<key>PayloadDisplayName</key><string>BigiSchool LAN Root</string>
+<key>PayloadCertificateFileName</key><string>School-LAN-Root.cer</string>
+<key>PayloadContent</key><data>${cert.raw.toString("base64")}</data>
+</dict></array></dict></plist>`;
+  fs.writeFileSync(destination, ios ? profile : cert.raw, { flag: "wx" });
+  const bytes = fs.readFileSync(destination);
+  const exported = new X509Certificate(
+    ios
+      ? Buffer.from(
+          bytes.toString().match(/<data>([A-Za-z0-9+/=]+)<\/data>/)[1],
+          "base64",
+        )
+      : bytes,
+  );
   if (exported.fingerprint256 !== cert.fingerprint256)
     throw new Error("Root export verification failed.");
   return { path: destination, fingerprint };

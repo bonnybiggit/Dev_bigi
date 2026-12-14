@@ -170,6 +170,61 @@ test("public school branding exposes only deliberate identity fields without acc
     .get(`/api/branding/schools/${school.id}?schoolId=${other.id}`)
     .expect(400);
 });
+test("registered installation branding resolves safely without listing tenants or exposing owner data", async () => {
+  const customer = createApp({ ...config, LICENSE_MODE: "verifier" });
+  const metadata = mongoose.connection.db.collection("_desktopInstallation");
+  assert.deepEqual(
+    (await request(customer).get("/api/branding/installation")).body,
+    { school: null, schoolId: null },
+  );
+  await metadata.insertOne({
+    _id: "installation",
+    schoolId: school._id,
+    ownerId: admin._id,
+    token: "private-installation-token",
+  });
+  const selected = await request(customer).get("/api/branding/installation");
+  assert.equal(selected.status, 200);
+  assert.equal(selected.body.schoolId, school.id);
+  assert.equal(selected.body.school.name, school.name);
+  assert.deepEqual(Object.keys(selected.body).sort(), ["school", "schoolId"]);
+  assert(!JSON.stringify(selected.body).includes("private-installation-token"));
+  assert(!Object.hasOwn(selected.body.school, "createdBy"));
+  const canonical = await request(customer).get(
+    "/api/branding/schools/" + school.schoolCode,
+  );
+  assert.equal(canonical.body.schoolId, school.id);
+  await School.updateOne(
+    { _id: school._id },
+    { $set: { status: "suspended" } },
+  );
+  assert.equal(
+    (await request(customer).get("/api/branding/installation")).body.school,
+    null,
+  );
+  await School.updateOne({ _id: school._id }, { $set: { status: "active" } });
+  for (const mode of [
+    { LICENSE_MODE: "issuer" },
+    { CLOUD_SYNC_MODE: "receiver" },
+    {},
+  ])
+    assert.equal(
+      (
+        await request(createApp({ ...config, ...mode })).get(
+          "/api/branding/installation",
+        )
+      ).body.school,
+      null,
+    );
+  await metadata.deleteOne({ _id: "installation" });
+  await School.updateOne({ _id: other._id }, { $set: { status: "suspended" } });
+  assert.equal(
+    (await request(customer).get("/api/branding/installation")).body.schoolId,
+    school.id,
+  );
+  await School.updateOne({ _id: other._id }, { $set: { status: "active" } });
+});
+
 test("login branding is scoped to selected school and authenticated school is authoritative", async () => {
   const r = await request(app)
     .post("/api/auth/school-login")
@@ -328,4 +383,54 @@ test("suspended schools expose neither public branding nor logo bytes and cannot
   } finally {
     await School.updateOne({ _id: school.id }, { $set: { status: "active" } });
   }
+});
+
+test("dedicated logo removal preserves historical assets and never changes another tenant", async () => {
+  const payload = { contentType: "image/png", data: png.toString("base64") };
+  const own = await write(
+    admin,
+    "post",
+    "/api/school/profile/logo",
+    payload,
+  ).expect(201);
+  const neighbour = await write(
+    foreign,
+    "post",
+    "/api/school/profile/logo",
+    payload,
+  ).expect(201);
+  const historical = blankDocument(await School.findById(school.id));
+  await write(teacher, "delete", "/api/school/profile/logo", {}).expect(403);
+  await write(pending, "delete", "/api/school/profile/logo", {}).expect(403);
+  await request(app)
+    .delete("/api/school/profile/logo")
+    .set("Origin", config.FRONTEND_ORIGIN)
+    .expect(401);
+  await request(app)
+    .delete("/api/school/profile/logo")
+    .set("Cookie", cookie(admin))
+    .expect(403);
+  await write(admin, "delete", "/api/school/profile/logo", {
+    schoolId: other.id,
+  }).expect(400);
+  const removed = await write(
+    admin,
+    "delete",
+    "/api/school/profile/logo",
+    {},
+  ).expect(200);
+  assert.equal(removed.body.profile.logoUrl, "");
+  assert.equal(
+    (await School.findById(other.id)).logoUrl,
+    neighbour.body.profile.logoUrl,
+  );
+  assert.equal(historical.school.logoUrl, own.body.profile.logoUrl);
+  assert.deepEqual(
+    (await request(app).get(own.body.profile.logoUrl).expect(200)).body,
+    png,
+  );
+  assert.deepEqual(
+    (await request(app).get(neighbour.body.profile.logoUrl).expect(200)).body,
+    png,
+  );
 });

@@ -47,8 +47,9 @@ module.exports = {
     allowElevation: false,
     allowToChangeInstallationDirectory: false,
     deleteAppDataOnUninstall: false,
-    runAfterFinish: false,
-    createDesktopShortcut: "always",
+    runAfterFinish: true,
+    // The checked finish-page option creates the desktop link. Start menu is automatic.
+    createDesktopShortcut: false,
     createStartMenuShortcut: true,
     shortcutName: brand.productName,
     installerIcon: path.join(__dirname, "../branding/icon.ico"),

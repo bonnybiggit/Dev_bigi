@@ -13,6 +13,11 @@ export default function Modal({ title, children, onClose }) {
       ref={ref}
       className="modal"
       aria-labelledby={titleId}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) onClose();
+      }}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

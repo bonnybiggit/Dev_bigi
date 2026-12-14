@@ -15,7 +15,9 @@ const { connectionInput, validateAddress } = require("./network.cjs");
 let server,
   lanServer,
   stopBackups,
+  stopSchoolSchedules,
   stopCloudSync,
+  stopOwnerMessages,
   stopEmail,
   settings,
   closing = false;
@@ -46,7 +48,9 @@ async function shutdown() {
   closing = true;
   try {
     const backupsDone = stopBackups?.();
+    const schoolSchedulesDone = stopSchoolSchedules?.();
     const cloudDone = stopCloudSync?.();
+    const messagesDone = stopOwnerMessages?.();
     const emailDone = stopEmail?.();
     const listenersClosed = Promise.all(
       [server, lanServer].filter(Boolean).map(
@@ -63,7 +67,9 @@ async function shutdown() {
       if (active === 0) socket.destroy();
     await listenersClosed;
     await backupsDone;
+    await schoolSchedulesDone;
     await cloudDone;
+    await messagesDone;
     await emailDone;
     await mongoose.disconnect();
     if (settings) await stopMongo(settings.root, settings.mongoCredentials);
@@ -84,6 +90,7 @@ async function start(value) {
   const { assertCustomerLicenseConfig } = await load(
     "services/licenseProtocol.js",
   );
+  const { lanConnection } = await load("services/lanConnection.js");
   assertCustomerLicenseConfig(process.env);
   settings = value;
   const connection = connectionInput(
@@ -172,23 +179,37 @@ async function start(value) {
     folder: path.join(value.root, "backups"),
   });
   const api = createApp(config, { backups });
-  handler = desktopGateway({
-    origin,
-    token: value.token,
-    frontend: path.join(__dirname, "../frontend/dist"),
-    api,
-  });
-  stopBackups = backups.start();
-  stopCloudSync = api.locals.cloudSync.start();
-  stopEmail = api.locals.emailOutbox.start();
-  let lan;
+  let publicConnection = null,
+    serverTls;
   if (connection.mode === "server") {
-    const tls = await ensureTls(
+    serverTls = await ensureTls(
       value.root,
       connection.serverUrl,
       value.tlsPassword,
       bindAddress,
     );
+    publicConnection = await lanConnection({
+      serverUrl: connection.serverUrl,
+      ...serverTls,
+    });
+  }
+  handler = desktopGateway({
+    origin,
+    token: value.token,
+    frontend: path.join(__dirname, "../frontend/dist"),
+    api,
+    connection: publicConnection,
+  });
+  stopBackups = backups.start();
+  stopSchoolSchedules = api.locals.tenantBackups.scheduler.start(
+    api.locals.cloudBackups,
+  );
+  stopCloudSync = api.locals.cloudSync.start();
+  stopOwnerMessages = () => api.locals.ownerMessages.stop();
+  stopEmail = api.locals.emailOutbox.start();
+  let lan;
+  if (connection.mode === "server") {
+    const tls = serverTls;
     const lanConfig = {
       ...config,
       FRONTEND_ORIGIN: connection.serverUrl,
@@ -204,6 +225,7 @@ async function start(value) {
         frontend: path.join(__dirname, "../frontend/dist"),
         api: lanApi,
         lan: true,
+        connection: publicConnection,
       }),
     );
     trackConnections(lanServer, true);
@@ -218,6 +240,7 @@ async function start(value) {
       );
     });
     lan = {
+      ...publicConnection,
       serverUrl: connection.serverUrl,
       fingerprint: tls.fingerprint,
       certificate: tls.certificate,

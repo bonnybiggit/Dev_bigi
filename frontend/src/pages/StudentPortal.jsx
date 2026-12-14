@@ -4,9 +4,12 @@ import { api, errorMessage } from "../lib/api";
 import { money } from "../lib/finance";
 import { markText } from "../lib/examinations";
 import { useAuth } from "../context/AuthContext";
+import { prepareLogoUpload } from "../lib/logoUpload";
+import { useCloudAccess } from "../context/CloudAccessContext";
 import Pagination from "../components/Pagination";
 import SchoolIdentity from "../components/SchoolIdentity";
 export default function StudentPortal({ mode, parent = false }) {
+  const { readOnly } = useCloudAccess();
   const { id, childId } = useParams();
   const base = parent ? `/parent/children/${childId}` : "/student";
   const { user, changePassword } = useAuth();
@@ -58,6 +61,25 @@ export default function StudentPortal({ mode, parent = false }) {
       live = false;
     };
   }, [mode, id, sessionId, termId, page, revision, base]);
+  async function uploadPassport(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const { payload } = await prepareLogoUpload(file);
+      await api.put("/student/passport", payload);
+      setRevision((v) => v + 1);
+      window.dispatchEvent(new Event("passport-changed"));
+      setNotice("Passport saved.");
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function password(e) {
     e.preventDefault();
     const formElement = e.currentTarget;
@@ -99,7 +121,7 @@ export default function StudentPortal({ mode, parent = false }) {
     : user.name;
   const summary = data?.summary || data?.attendance;
   return (
-    <div className="teacher-workspace">
+    <div className={"teacher-workspace student-portal student-" + mode}>
       <div className="page-heading no-print">
         <div>
           <div className="eyebrow">
@@ -176,11 +198,22 @@ export default function StudentPortal({ mode, parent = false }) {
               </div>
               <section className="panel">
                 <h2>Quick links</h2>
-                <p>
-                  <Link to={`${base}/results`}>Results</Link> -{" "}
-                  <Link to={`${base}/attendance`}>Attendance</Link> -{" "}
-                  <Link to={`${base}/report-cards`}>Report cards</Link>
-                </p>
+                <nav className="student-quick-links" aria-label="Quick links">
+                  {[
+                    ["results", "Results"],
+                    ["attendance", "Attendance"],
+                    ["report-cards", "Report cards"],
+                    ["announcements", "Announcements"],
+                    ...(context.financeEnabled
+                      ? [["fees", "School fees"]]
+                      : []),
+                  ].map(([path, label]) => (
+                    <Link key={path} to={base + "/" + path}>
+                      {label}
+                      <span>View details</span>
+                    </Link>
+                  ))}
+                </nav>
                 <h2>Recent published academic activity</h2>
                 {data.recent.length ? (
                   data.recent.map((c) => (
@@ -200,6 +233,25 @@ export default function StudentPortal({ mode, parent = false }) {
           )}
           {mode === "profile" && (
             <section className="panel">
+              {student.passportUrl && (
+                <img
+                  className="student-passport profile-passport"
+                  src={student.passportUrl}
+                  alt={name + " passport"}
+                />
+              )}
+              {!parent && (
+                <label>
+                  Upload passport (PNG, JPG or WebP; up to 256 KiB, 1024 x 1024
+                  pixels)
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    disabled={busy || readOnly}
+                    onChange={uploadPassport}
+                  />
+                </label>
+              )}
               <dl>
                 {Object.entries({
                   "Full name": name,
@@ -290,11 +342,14 @@ export default function StudentPortal({ mode, parent = false }) {
               {mode === "attendance" && (
                 <>
                   <h2>Recorded days</h2>
-                  <p>
-                    {["present", "absent", "late", "excused"]
-                      .map((k) => `${k}: ${summary[k]}`)
-                      .join(" - ")}
-                  </p>
+                  <div className="stats-grid">
+                    {["present", "absent", "late", "excused"].map((k) => (
+                      <section className="stat-card" key={k}>
+                        <h3>{k}</h3>
+                        <strong>{summary[k]}</strong>
+                      </section>
+                    ))}
+                  </div>
                   <p>
                     Total recorded: {summary.totalRecorded} - Attendance:{" "}
                     {summary.attendancePercentage === null
@@ -355,11 +410,18 @@ export default function StudentPortal({ mode, parent = false }) {
                 ))}
               {mode === "fees" && (
                 <>
-                  <p>
-                    Billed: {money(summary.billedMinor)} - Paid:{" "}
-                    {money(summary.paidMinor)} - Outstanding:{" "}
-                    {money(summary.balanceMinor)}
-                  </p>
+                  <div className="stats-grid">
+                    {[
+                      ["Billed", "billedMinor"],
+                      ["Paid", "paidMinor"],
+                      ["Outstanding", "balanceMinor"],
+                    ].map(([label, key]) => (
+                      <section className="stat-card" key={key}>
+                        <h3>{label}</h3>
+                        <strong>{money(summary[key])}</strong>
+                      </section>
+                    ))}
+                  </div>
                   {data.records.map((i) => (
                     <article key={i._id}>
                       <h2>{i.reference}</h2>
@@ -450,6 +512,7 @@ export default function StudentPortal({ mode, parent = false }) {
                   <label key={key}>
                     {label}
                     <input
+                      disabled={readOnly}
                       name={key}
                       type="password"
                       required
@@ -463,7 +526,8 @@ export default function StudentPortal({ mode, parent = false }) {
                     />
                   </label>
                 ))}
-                <button className="btn primary" disabled={busy}>
+                {readOnly && <p>Change your password on the school LAN.</p>}
+                <button className="btn primary" disabled={busy || readOnly}>
                   {busy ? "Saving..." : "Change password"}
                 </button>
               </form>

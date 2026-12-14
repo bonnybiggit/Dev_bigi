@@ -6,6 +6,7 @@ import { configurationError, schoolTypes } from "../lib/academicConfiguration";
 import ConfigurationFields from "../components/ConfigurationFields";
 import { useAuth } from "../context/AuthContext";
 import { SchoolLogo } from "../components/SchoolIdentity";
+import LogoUpload from "../components/LogoUpload";
 const fields = [
   {
     name: "name",
@@ -32,17 +33,9 @@ const fields = [
     required: true,
     options: schoolTypes.map((value) => ({ value, label: value })),
   },
-  {
-    name: "logoUrl",
-    label: "Logo URL (legacy HTTPS or uploaded logo)",
-    maxLength: 2048,
-    placeholder: "https://…",
-    help: "Upload below for local/offline use. HTTPS logos require internet. Leave blank and save to remove the logo.",
-  },
 ];
 export default function SchoolProfile() {
   const { setSchool, user } = useAuth();
-  const [logoFile, setLogoFile] = useState(null);
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -75,33 +68,28 @@ export default function SchoolProfile() {
       setBusy(false);
     }
   }
-  async function uploadLogo(event) {
-    event.preventDefault();
-    if (!logoFile) return;
+  async function changeLogo(payload) {
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      if (
-        !["image/png", "image/jpeg"].includes(logoFile.type) ||
-        logoFile.size > 256 * 1024
-      )
-        throw new Error("Choose a PNG or JPEG logo at most 256 KiB.");
-      const data = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result.split(",")[1]);
-        reader.onerror = () => reject(new Error("Unable to read logo."));
-        reader.readAsDataURL(logoFile);
-      });
-      const response = await api.post("/school/profile/logo", {
-        contentType: logoFile.type,
-        data,
-      });
-      setProfile(response.data.profile);
-      setSchool(response.data.profile);
-      setNotice("School logo stored in this installation's database.");
+      const { data } = payload
+        ? await api.post("/school/profile/logo", payload)
+        : await api.delete("/school/profile/logo");
+      setProfile((previous) => ({
+        ...previous,
+        logoUrl: data.profile.logoUrl,
+      }));
+      setSchool(data.profile);
+      setNotice(
+        payload
+          ? "Logo saved. Other profile edits still need Save profile."
+          : "Logo removed. Historical documents and image versions are retained.",
+      );
+      return true;
     } catch (e) {
-      setError(e.response ? configurationError(e) : e.message);
+      setError(configurationError(e));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -148,46 +136,37 @@ export default function SchoolProfile() {
             </div>
           </div>
           <form className="profile-form" onSubmit={save}>
-            <ConfigurationFields
-              fields={fields.filter(
-                (field) => !["address", "city", "country"].includes(field.name),
-              )}
-              values={profile}
-              onChange={(event) =>
-                setProfile({
-                  ...profile,
-                  [event.target.name]: event.target.value,
-                })
-              }
-            />
-            <Suspense fallback={<p>Loading offline address fields...</p>}>
-              <LocationFields value={profile} onChange={setProfile} />
-            </Suspense>
-            <div className="button-row">
-              <button className="btn primary" disabled={busy}>
-                <Save size={18} />
-                {busy ? "Saving…" : "Save profile"}
-              </button>
-            </div>
-          </form>
-          <form onSubmit={uploadLogo} className="profile-form">
-            <label>
-              Upload school logo (PNG/JPEG, up to 256 KiB and 1024 × 1024
-              pixels)
-              <input
-                type="file"
-                accept="image/png,image/jpeg"
-                onChange={(e) => setLogoFile(e.target.files[0] || null)}
+            <fieldset disabled={busy}>
+              <ConfigurationFields
+                fields={fields.filter(
+                  (field) =>
+                    !["address", "city", "country"].includes(field.name),
+                )}
+                values={profile}
+                onChange={(event) =>
+                  setProfile({
+                    ...profile,
+                    [event.target.name]: event.target.value,
+                  })
+                }
               />
-            </label>
-            <p>
-              Save other profile edits before uploading. Logos are stored in
-              this installation's database; include it in backups.
-            </p>
-            <button className="btn secondary" disabled={busy || !logoFile}>
-              Upload logo
-            </button>
+              <Suspense fallback={<p>Loading offline address fields...</p>}>
+                <LocationFields value={profile} onChange={setProfile} />
+              </Suspense>
+              <div className="button-row">
+                <button className="btn primary" disabled={busy}>
+                  <Save size={18} />
+                  {busy ? "Saving…" : "Save profile"}
+                </button>
+              </div>
+            </fieldset>
           </form>
+          <LogoUpload
+            school={profile}
+            disabled={busy}
+            onUpload={changeLogo}
+            onRemove={() => changeLogo(null)}
+          />
           <div className="school-login-links">
             <h3>School sign-in links</h3>
             {["school", "teacher", "student", "parent"].map((role) => (

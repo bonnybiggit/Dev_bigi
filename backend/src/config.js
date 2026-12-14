@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { isIP } from "node:net";
 import { z } from "zod";
+import { readOwnerMessageConfig } from "./services/ownerMessageProtocol.js";
 import { readCloudConfig } from "./services/cloudProtocol.js";
 import { readCloudBackupConfig } from "./services/cloudBackupProtocol.js";
 import { cloudUrl } from "./services/cloudProtocol.js";
@@ -41,9 +42,21 @@ export function readConfig(env = process.env) {
         ),
       JWT_SECRET: z.string().min(32),
       FRONTEND_ORIGIN: z.url(),
+      CLOUD_PORTAL_STATIC: z
+        .enum(["true", "false"])
+        .default("false")
+        .transform((value) => value === "true"),
     })
     .superRefine((config, context) => {
-      if (/\/dev_bigi_cleanup_test_[a-f0-9]{24}(?:[?]|$)/.test(config.MONGODB_URI)) context.addIssue({code:"custom",path:["MONGODB_URI"],message:"Dedicated cleanup test databases cannot run the school application."});
+      if (
+        /\/dev_bigi_cleanup_test_[a-f0-9]{24}(?:[?]|$)/.test(config.MONGODB_URI)
+      )
+        context.addIssue({
+          code: "custom",
+          path: ["MONGODB_URI"],
+          message:
+            "Dedicated cleanup test databases cannot run the school application.",
+        });
       if (
         config.BACKUPS_ENABLED &&
         !/^mongodb:\/\/127\.0\.0\.1:\d+\/(dev_bigi_school_local|school_recovery_[a-f0-9]{24})\?replicaSet=[A-Za-z0-9_-]+$/.test(
@@ -59,6 +72,8 @@ export function readConfig(env = process.env) {
     })
     .parse(env);
   const cloud = readCloudConfig(env);
+  if (base.CLOUD_PORTAL_STATIC && cloud.CLOUD_SYNC_MODE !== "receiver")
+    throw new Error("Cloud portal hosting requires a dedicated receiver.");
   if (
     cloud.CLOUD_SYNC_MODE === "receiver" &&
     (base.BACKUPS_ENABLED || !base.FRONTEND_ORIGIN.startsWith("https://"))
@@ -89,7 +104,21 @@ export function readConfig(env = process.env) {
   )
     throw new Error("License issuance requires a separate owner installation.");
   const registration = readRegistrationConfig(env);
-  if (registration.SELF_REGISTRATION_ENABLED && licenses.LICENSE_MODE !== "issuer") throw new Error("Self-registration requires license issuer mode.");
-  const activation = env.LICENSE_ACTIVATION_URL ? {LICENSE_ACTIVATION_URL:cloudUrl(env.LICENSE_ACTIVATION_URL)} : {};
-  return { ...base, ...cloud, ...backupCloud, ...licenses, ...registration, ...activation };
+  if (
+    registration.SELF_REGISTRATION_ENABLED &&
+    licenses.LICENSE_MODE !== "issuer"
+  )
+    throw new Error("Self-registration requires license issuer mode.");
+  const activation = env.LICENSE_ACTIVATION_URL
+    ? { LICENSE_ACTIVATION_URL: cloudUrl(env.LICENSE_ACTIVATION_URL) }
+    : {};
+  return {
+    ...base,
+    ...readOwnerMessageConfig(env),
+    ...cloud,
+    ...backupCloud,
+    ...licenses,
+    ...registration,
+    ...activation,
+  };
 }

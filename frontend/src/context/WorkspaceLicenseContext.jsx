@@ -7,6 +7,7 @@ export function WorkspaceLicenseProvider({ children }) {
   const { user } = useAuth();
   const [status, setStatus] = useState(null);
   useEffect(() => {
+    if (user?.recoveryOnly) return;
     let live = true;
     const load = () =>
       api
@@ -30,7 +31,7 @@ export function WorkspaceLicenseProvider({ children }) {
       clearInterval(timer);
       window.removeEventListener("school-license-updated", load);
     };
-  }, [user?.id, user?._id]);
+  }, [user?.id, user?._id, user?.recoveryOnly]);
   return (
     <WorkspaceLicenseContext.Provider value={status}>
       {children}

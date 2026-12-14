@@ -44,7 +44,11 @@ function connectionInput(value) {
     (value.mode === "server" ? detectedServerUrl() : "");
   let url;
   try {
-    url = new URL(address);
+    url = new URL(
+      address.includes("://")
+        ? address
+        : "https://" + address + (address.includes(":") ? "" : ":5443"),
+    );
   } catch {
     throw new Error(
       "Enter an HTTPS server address, for example https://192.168.1.10:5443.",
@@ -73,7 +77,7 @@ function connectionInput(value) {
       "Use a private IPv4 LAN address or a local computer name (.local is optional).",
     );
   const fingerprint = String(value.fingerprint || "")
-    .replaceAll(":", "")
+    .replace(/[:\s]/g, "")
     .toUpperCase();
   if (value.mode === "client" && !/^[A-F0-9]{64}$/.test(fingerprint))
     throw new Error(

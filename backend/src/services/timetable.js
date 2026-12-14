@@ -88,7 +88,7 @@ async function assignmentMatches(staff, row, transaction) {
     }).session(transaction),
   );
 }
-async function resources(row, transaction = null) {
+export async function timetableResources(row, transaction = null) {
   const schoolClass = await SchoolClass.findOne({
     _id: row.classId,
     schoolId: row.schoolId,
@@ -172,7 +172,7 @@ export async function saveTimetable(schoolId, actorId, input, id = null) {
       staffId: input.staffId,
       status: input.status,
     };
-    const names = await resources(row, transaction);
+    const names = await timetableResources(row, transaction);
     if (!names)
       fail(
         400,
@@ -284,7 +284,7 @@ export async function visibleTimetable(filter, { staffId = null } = {}) {
   }).sort({ day: 1, startMinute: 1, _id: 1 });
   const visible = [];
   for (const row of rows) {
-    const names = await resources(row);
+    const names = await timetableResources(row);
     if (names) visible.push({ ...timetableView(row), ...names });
   }
   if (staffId && visible.length) {
@@ -302,7 +302,7 @@ export async function visibleTimetable(filter, { staffId = null } = {}) {
       kind: "break",
       $or: groups,
     })) {
-      const names = await resources(row);
+      const names = await timetableResources(row);
       if (names) visible.push({ ...timetableView(row), ...names });
     }
   }

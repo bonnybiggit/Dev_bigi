@@ -10,9 +10,9 @@ export default function Brand({ school }) {
           <img src={productIcon} alt="" className="product-mark" />
         )}
       </span>
-      <div>
-        {school?.name || brand.productName}
-        <div className="brand-subtitle">
+      <div className="brand-copy">
+        <span className="brand-name" title={school?.name || brand.productName}>{school?.name || brand.productName}</span>
+        <div className="brand-subtitle" title={school ? [school.address, school.city, school.country, school.phone, school.email].filter(Boolean).join(", ") : brand.companyName}>
           {school ? <SchoolContact school={school} /> : brand.companyName}
         </div>
       </div>

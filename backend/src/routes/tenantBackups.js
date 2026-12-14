@@ -68,6 +68,41 @@ export function tenantBackupRoutes(config, service) {
       next();
     });
     const school = (req) => (replacement ? null : req.params.schoolId);
+    if (!replacement) {
+      route.get("/schedule", async (req, res) =>
+        res.json({
+          schedule: await service.scheduler.status(school(req), req.user),
+        }),
+      );
+      route.post("/schedule", async (req, res) => {
+        if (
+          config.DESKTOP_MODE !== true ||
+          !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(
+            req.socket.remoteAddress,
+          )
+        )
+          fail(403, "Configure schedules on the local Main Server desktop.");
+        const input = z
+          .object({
+            currentPassword: z.string().min(1).max(72),
+            enabled: z.boolean(),
+            time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+            passphrase: z.string().max(256).optional(),
+            cloud: z.boolean().default(false),
+          })
+          .strict()
+          .parse(req.body);
+        await password(req, input.currentPassword);
+        res.json({
+          schedule: await service.scheduler.configure(
+            school(req),
+            req.user,
+            input,
+            req.app.locals.cloudBackups,
+          ),
+        });
+      });
+    }
     route.get("/", async (req, res) =>
       res.json({
         backups: await service.history(school(req), req.user, replacement),
@@ -125,7 +160,10 @@ export function tenantBackupRoutes(config, service) {
     });
     route.post("/:id/inspect", async (req, res) => {
       const input = credentials
-        .extend({ archiveOwnerPassword: z.string().max(72).optional() })
+        .extend({
+          archiveOwnerPassword: z.string().max(72).optional(),
+          preview: z.boolean().default(false),
+        })
         .parse(req.body);
       await password(req, input.currentPassword);
       const row = await service.job(
@@ -137,6 +175,7 @@ export function tenantBackupRoutes(config, service) {
       const manifest = await service.inspect(
         await service.checkedFile(row),
         input.passphrase,
+        { preview: input.preview },
       );
       if (
         replacement
@@ -148,10 +187,35 @@ export function tenantBackupRoutes(config, service) {
             manifest.ownerId !== String(req.user._id)
       )
         fail(403, "Archive does not belong to this school owner.");
+      const stored = { ...manifest };
+      delete stored.ownerPasswordHash;
+      delete stored.previews;
+      await service.jobs.updateOne(
+        { _id: row._id },
+        {
+          $set: {
+            manifest: stored,
+            ...(row.status === "uploaded" ? { status: "verified" } : {}),
+          },
+        },
+      );
+      await service.audit(school(req), req.user, "archive_inspected", {
+        archiveId: row._id,
+        preview: input.preview,
+      });
       res.json({
         manifest: {
           schoolId: manifest.schoolId,
           schoolCode: manifest.schoolCode,
+          school: manifest.school,
+          createdAt: manifest.createdAt,
+          bytes: row.bytes,
+          sha256: row.sha256,
+          totalRecords: manifest.collections.reduce(
+            (sum, c) => sum + c.count,
+            0,
+          ),
+          previews: manifest.previews,
           collections: manifest.collections,
         },
       });

@@ -4,7 +4,22 @@ let status = { busy: true, error: false };
 const element = (id) => document.getElementById(id);
 function fields() {
   element("address-row").hidden = element("mode").value === "standalone";
-  element("fingerprint-row").hidden = element("mode").value !== "client";
+  const mode = element("mode").value;
+  element("fingerprint-row").hidden = mode !== "client";
+  element("fingerprint").required = mode === "client";
+  element("server-url").required = mode === "client";
+  element("mode-help").textContent =
+    mode === "server"
+      ? "Keep this PC running. Leave the address blank to detect one private LAN interface, then enable the Private LAN firewall below."
+      : mode === "client"
+        ? "Use the Main Server address (an IP alone is accepted). Copy its certificate fingerprint directly from the server operator; no database is started on this PC."
+        : "School records stay on this PC. Choose Main Server when you want to connect other computers or phones.";
+  element("connect-button").textContent =
+    mode === "client"
+      ? "Verify and connect to Main Server"
+      : mode === "server"
+        ? "Enable Main Server"
+        : "Use this computer only";
 }
 function controls() {
   const locked = pending || status.busy !== false;
@@ -18,6 +33,7 @@ function controls() {
     "configure-firewall",
     "remove-firewall",
     "export-root",
+    "export-ios",
   ])
     element(id).disabled = locked;
 }
@@ -67,6 +83,11 @@ function render(value) {
   element("lan-info").hidden = !value.lan;
   if (value.lan) {
     element("lan-url").textContent = value.lan.serverUrl;
+    if (value.lan.qrDataUrl) element("lan-qr").src = value.lan.qrDataUrl;
+    element("lan-ready").textContent =
+      "Main Server ready on " +
+      value.lan.serverUrl +
+      ". Use the same school Wi-Fi/LAN.";
     element("lan-fingerprint").value = value.lan.fingerprint;
     element("lan-certificate").textContent =
       "Public certificate: " + value.lan.certificate;
@@ -135,6 +156,17 @@ element("export-root").addEventListener("click", () =>
     if (result)
       element("root-export").textContent =
         "Public root exported: " +
+        result.path +
+        ". SHA-256: " +
+        result.fingerprint;
+  }, "root-export"),
+);
+element("export-ios").addEventListener("click", () =>
+  perform(async () => {
+    const result = await window.desktopPreview.exportRoot("ios");
+    if (result)
+      element("root-export").textContent =
+        "Public certificate profile exported: " +
         result.path +
         ". SHA-256: " +
         result.fingerprint;

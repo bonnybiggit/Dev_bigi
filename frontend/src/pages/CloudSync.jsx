@@ -11,16 +11,23 @@ export default function CloudSync() {
       api
         .get("/cloud-sync/status")
         .then((r) => {
-          if (live) setData(r.data);
+          if (live) {
+            setData(r.data);
+            setError("");
+          }
         })
         .catch((e) => {
           if (live) setError(errorMessage(e));
         });
     load();
     const timer = setInterval(load, 15000);
+    window.addEventListener("online", load);
+    window.addEventListener("focus", load);
     return () => {
       live = false;
       clearInterval(timer);
+      window.removeEventListener("online", load);
+      window.removeEventListener("focus", load);
     };
   }, []);
   async function act(toggle) {
@@ -30,12 +37,14 @@ export default function CloudSync() {
       const result = await api.post(
         toggle ? "/cloud-sync/settings" : "/cloud-sync/push",
         toggle ? { enabled: !data.enabled, currentPassword: password } : {},
+        { timeout: 0 },
       );
       setData(result.data);
       setPassword("");
     } catch (e) {
       setError(errorMessage(e));
     } finally {
+      setPassword("");
       setBusy(false);
     }
   }
@@ -43,7 +52,7 @@ export default function CloudSync() {
     <div>
       <div className="page-heading">
         <div>
-          <h1>Optional Cloud Access</h1>
+          <h1>Secure Remote Portal Access</h1>
           <p>
             Keep the school LAN as the source of truth and publish a read-only
             parent/student portal copy.
@@ -70,6 +79,29 @@ export default function CloudSync() {
         </p>
         {data && (
           <>
+            <label>
+              School remote portal address
+              <input
+                readOnly
+                value={data.portalUrl || ""}
+                onFocus={(e) => e.target.select()}
+              />
+            </label>
+            <p>
+              Pairing:{" "}
+              {data.paired
+                ? "Configured for " + data.schoolCode
+                : "Not configured"}
+              . Once enabled, encrypted snapshots sync automatically about every
+              minute; connection failures are queued on the Main Server and
+              retried with backoff.
+            </p>
+            {data.refreshDue && (
+              <p role="status">
+                The acknowledged copy is old. A fresh snapshot is due; remote
+                access pauses once the five-minute freshness limit is reached.
+              </p>
+            )}
             <dl>
               <dt>Cloud endpoint</dt>
               <dd>{data.endpoint}</dd>
@@ -84,6 +116,22 @@ export default function CloudSync() {
               <dt>Pending retry</dt>
               <dd>
                 {data.pending ? "Yes" : "No"} · attempts {data.attempts}
+              </dd>
+              <dt>Last school capture</dt>
+              <dd>
+                {data.lastCapturedAt
+                  ? new Date(data.lastCapturedAt).toLocaleString("en-NG", {
+                      timeZone: "Africa/Lagos",
+                    })
+                  : "Not yet synchronized"}
+              </dd>
+              <dt>Remote copy expires</dt>
+              <dd>
+                {data.expiresAt
+                  ? new Date(data.expiresAt).toLocaleString("en-NG", {
+                      timeZone: "Africa/Lagos",
+                    })
+                  : "No acknowledged copy"}
               </dd>
               <dt>Last acknowledgement</dt>
               <dd>

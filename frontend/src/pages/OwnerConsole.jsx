@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, errorMessage } from "../lib/api";
+import OwnerMessages from "../components/OwnerMessages";
 const money = (minor, currency) =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency }).format(
     minor / 100,
@@ -396,6 +397,10 @@ export default function OwnerConsole() {
       </form>
       {selected && (
         <>
+          <OwnerMessages
+            key={selected.schoolCode}
+            schoolCode={selected.schoolCode}
+          />
           <section className="panel profile-panel">
             <h2>{selected.name}</h2>
             <p>

@@ -58,6 +58,7 @@ export function announcementRoutes({ manager = false } = {}) {
         .parse(req.query);
       const filter = {
         schoolId: req.user.schoolId,
+        privateOwner: { $ne: true },
         ...(req.user.role === "teacher" ? { createdBy: req.user._id } : {}),
       };
       const candidates = await Announcement.find(filter).sort({
@@ -68,7 +69,7 @@ export function announcementRoutes({ manager = false } = {}) {
       for (const row of candidates) {
         try {
           await manageNotice(req, row._id);
-          rows.push(noticeView(row));
+          rows.push(noticeView(row, true));
         } catch (error) {
           if (error.status !== 404) throw error;
         }
@@ -84,7 +85,7 @@ export function announcementRoutes({ manager = false } = {}) {
       z.object({}).strict().parse(req.query);
       const row = await manageNotice(req, objectId.parse(req.params.id));
       res.json({
-        notice: noticeView(row),
+        notice: noticeView(row, true),
         audit: await AnnouncementAudit.find({
           schoolId: req.user.schoolId,
           noticeId: row._id,
@@ -95,11 +96,9 @@ export function announcementRoutes({ manager = false } = {}) {
       });
     });
     router.post("/manage", async (req, res) =>
-      res
-        .status(201)
-        .json({
-          notice: await saveNotice(req, announcementInput.parse(req.body)),
-        }),
+      res.status(201).json({
+        notice: await saveNotice(req, announcementInput.parse(req.body)),
+      }),
     );
     router.put("/manage/:id", async (req, res) =>
       res.json({

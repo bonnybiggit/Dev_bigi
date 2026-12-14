@@ -19,6 +19,7 @@ const schema = new mongoose.Schema(
       uppercase: true,
       maxlength: 40,
     },
+    passportUrl: { type: String, default: "", maxlength: 350000 },
     firstName: { type: String, required: true, trim: true, maxlength: 60 },
     middleName: { type: String, trim: true, maxlength: 60, default: "" },
     lastName: { type: String, required: true, trim: true, maxlength: 60 },

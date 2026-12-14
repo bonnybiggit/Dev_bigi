@@ -264,18 +264,16 @@ async function fixture(label) {
     noticeId = id(),
     attachmentId = id();
   const attachmentData = Buffer.from("Authorized homework attachment");
-  await sourceDb
-    .collection("homeworkattachments")
-    .insertOne({
-      _id: attachmentId,
-      schoolId,
-      homeworkId,
-      name: "chapter.txt",
-      contentType: "text/plain",
-      bytes: attachmentData.length,
-      sha256: createHash("sha256").update(attachmentData).digest("hex"),
-      data: attachmentData,
-    });
+  await sourceDb.collection("homeworkattachments").insertOne({
+    _id: attachmentId,
+    schoolId,
+    homeworkId,
+    name: "chapter.txt",
+    contentType: "text/plain",
+    bytes: attachmentData.length,
+    sha256: createHash("sha256").update(attachmentData).digest("hex"),
+    data: attachmentData,
+  });
   await sourceDb.collection("homeworkassignments").insertMany([
     {
       _id: homeworkId,
@@ -513,6 +511,53 @@ test("portal projection excludes admin credentials, private files, staff persona
     assert(
       rows.every((r) => !r.schoolId || String(r.schoolId) === a.peer.schoolId),
     );
+});
+test("cloud projections preserve individual/class restrictions and exclude private or staff-only audiences", async () => {
+  const original = await sourceDb
+    .collection("announcements")
+    .findOne({ _id: a.noticeId });
+  const target = clone(original),
+    staffOnly = clone(original),
+    privateMessage = clone(original);
+  target._id = id();
+  target.title = "ONE-CLOUD-RECIPIENT";
+  target.recipientIds = [a.pupils[0]._id];
+  target.targetClassIds = [a.classId];
+  staffOnly._id = id();
+  staffOnly.title = "DO-NOT-SYNC-INDIVIDUAL";
+  staffOnly.recipientIds = [a.owner._id];
+  privateMessage._id = id();
+  privateMessage.title = "DO-NOT-SYNC-OWNER-MESSAGE";
+  privateMessage.privateOwner = true;
+  await sourceDb
+    .collection("announcements")
+    .insertMany([target, staffOnly, privateMessage]);
+  try {
+    const payload = await portalProjection(a.school._id, null, sourceDb);
+    validateProjection(payload, a.peer);
+    const row = payload.Announcement.find(
+      (r) => String(r._id) === String(target._id),
+    );
+    assert(row);
+    assert.deepEqual(row.recipientIds.map(String), [String(a.pupils[0]._id)]);
+    assert.deepEqual(row.targetClassIds.map(String), [String(a.classId)]);
+    assert(
+      !payload.Announcement.some((r) =>
+        [String(staffOnly._id), String(privateMessage._id)].includes(
+          String(r._id),
+        ),
+      ),
+    );
+    row.authorRole = "super_admin";
+    assert.throws(
+      () => validateProjection(payload, a.peer),
+      (e) => e.status === 403,
+    );
+  } finally {
+    await sourceDb.collection("announcements").deleteMany({
+      _id: { $in: [target._id, staffOnly._id, privateMessage._id] },
+    });
+  }
 });
 test("local cloud controls require designated owner, current password, trusted origin and completed setup", async () => {
   const route = "/api/cloud-sync/settings";
@@ -776,6 +821,62 @@ test("expired unapplied batches recapture at the same sequence before advancing"
   assert.equal(fresh.revision, before + 1);
   assert.equal(fresh.pending, false);
 });
+test("automatic reconnection acknowledges an old accepted packet then immediately publishes a fresh copy", async () => {
+  const before = (await source.status(b.peer.schoolId)).revision;
+  const oldTime = new Date();
+  const reconnectTime = new Date(+oldTime + MAX_AGE + 10000);
+  const oldReceiver = new CloudSyncService(receiverConfig, {
+    db: receiverDb,
+    now: () => oldTime,
+  });
+  const offline = new CloudSyncService(sourceConfig, {
+    db: sourceDb,
+    now: () => oldTime,
+    transport: async (_url, packet) => {
+      await oldReceiver.receive(packet);
+      throw Error("Acknowledgement lost");
+    },
+  });
+  const queued = await offline.push(b.peer.schoolId, true);
+  assert.equal(queued.pending, true);
+  assert.equal(queued.revision, before);
+  const packets = [];
+  const freshReceiver = new CloudSyncService(receiverConfig, {
+    db: receiverDb,
+    now: () => reconnectTime,
+  });
+  const reconnected = new CloudSyncService(
+    { ...sourceConfig, CLOUD_SYNC_PEERS: [b.peer] },
+    {
+      db: sourceDb,
+      now: () => reconnectTime,
+      transport: async (_url, packet) => {
+        packets.push(packet);
+        return freshReceiver.receive(packet);
+      },
+    },
+  );
+  const stop = reconnected.start();
+  await stop();
+  const fresh = await reconnected.status(b.peer.schoolId);
+  assert.equal(packets.length, 2);
+  savedPacket = packets[1];
+  assert.equal(packets[0].capturedAt, oldTime.toISOString());
+  assert.equal(fresh.revision, before + 2);
+  assert.equal(fresh.pending, false);
+  assert.equal(fresh.refreshDue, false);
+  assert.equal(
+    (await freshReceiver.replicaStatus(b.peer.schoolId)).stale,
+    false,
+  );
+  // Restore the fixture clock for subsequent independent transport checks.
+  await receiverDb
+    .collection("_cloudSyncReplica")
+    .updateOne(
+      { _id: b.peer.schoolId },
+      { $set: { capturedAt: new Date(), appliedAt: new Date() } },
+    );
+});
 test("invalid acknowledgements retain pending packets and backoff; disabling preserves LAN records", async () => {
   const badAck = new CloudSyncService(sourceConfig, {
     db: sourceDb,
@@ -858,6 +959,7 @@ test("changed frontend modules transform without a production or installer build
     "pages/Homework.jsx",
     "pages/Announcements.jsx",
     "components/Layout.jsx",
+    "components/OwnerMessages.jsx",
   ]) {
     const result = await transform(
       await fs.readFile(
@@ -982,6 +1084,29 @@ test("synced attachment bytes retain authorization and integrity checks", async 
   );
 });
 test("fresh snapshots revoke links and sessions; stale or unpaired replicas fail closed", async () => {
+  const own = await request(remote)
+    .get("/api/cloud-sync/replica")
+    .set("Cookie", cookie(a.parent))
+    .expect(200);
+  assert.equal(own.body.paired, true);
+  assert.equal(own.body.stale, false);
+  assert.equal(own.body.schoolId, a.peer.schoolId);
+  assert.equal(own.body.sourceId, undefined);
+  assert.equal(own.body.key, undefined);
+  await request(remote).get("/api/cloud-sync/replica").expect(401);
+  await request(remote)
+    .get("/api/cloud-sync/replica")
+    .query({ schoolId: b.peer.schoolId })
+    .set("Cookie", cookie(a.parent))
+    .expect(400);
+  const license = await request(remote)
+    .get("/api/licenses/status")
+    .set("Cookie", cookie(a.parent))
+    .expect(200);
+  assert.equal(license.body.readOnly, true);
+  assert.equal(license.body.onlineActivation, false);
+  assert.equal(license.body.installationId, undefined);
+  assert.equal(license.body.state, "unmanaged");
   await sourceDb
     .collection("studentguardians")
     .updateOne(
@@ -1010,6 +1135,18 @@ test("fresh snapshots revoke links and sessions; stale or unpaired replicas fail
     .get("/api/parent/children")
     .set("Cookie", cookie(a.parent))
     .expect(503);
+  const stale = await request(remote)
+    .get("/api/cloud-sync/replica")
+    .set("Cookie", cookie(a.parent))
+    .expect(200);
+  assert.equal(stale.body.stale, true);
+  assert.equal(stale.body.maxAgeSeconds, MAX_AGE / 1000);
+  const other = await request(remote)
+    .get("/api/cloud-sync/replica")
+    .set("Cookie", cookie(b.parent))
+    .expect(200);
+  assert.equal(other.body.schoolId, b.peer.schoolId);
+  assert.equal(other.body.stale, false);
   await request(remote)
     .post("/api/auth/parent-login")
     .set("Origin", base.FRONTEND_ORIGIN)

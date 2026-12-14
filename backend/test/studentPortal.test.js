@@ -1,4 +1,10 @@
-﻿import { before, after, test } from "node:test";
+import jwt from "jsonwebtoken";
+import { NotificationRead } from "../src/models/NotificationRead.js";
+import { Announcement } from "../src/models/Announcement.js";
+import { HomeworkAssignment } from "../src/models/Homework.js";
+import { TimetableEntry } from "../src/models/Timetable.js";
+import { deflateSync } from "node:zlib";
+import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
@@ -21,6 +27,20 @@ import { Invoice, Payment } from "../src/models/Finance.js";
 import { Guardian } from "../src/models/Guardian.js";
 import { StudentGuardian } from "../src/models/StudentGuardian.js";
 import { ParentPortalAudit, FeeClearance } from "../src/models/ParentPortal.js";
+function chunk(type, data) {
+  const bytes = Buffer.concat([Buffer.from(type), data]);
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  const size = Buffer.alloc(4),
+    checksum = Buffer.alloc(4);
+  size.writeUInt32BE(data.length);
+  checksum.writeUInt32BE((crc ^ 0xffffffff) >>> 0);
+  return Buffer.concat([size, bytes, checksum]);
+}
+
 const config = {
   NODE_ENV: "test",
   JWT_SECRET: "student-portal-test-secret-over-32-characters",
@@ -447,6 +467,330 @@ test("personal dashboard/profile use database records and omit private data", as
     (await portal.get(`/api/student/students/${peer.id}`)).status,
     404,
   );
+});
+
+test("passport upload validates bytes and updates only the signed-in student", async () => {
+  const bad = await write(portal, "put", "/api/student/passport", {
+    contentType: "image/png",
+    data: Buffer.from("invalid").toString("base64"),
+  });
+  assert.equal(bad.status, 400);
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(1, 0);
+  header.writeUInt32BE(1, 4);
+  header[8] = 8;
+  header[9] = 6;
+  const data = Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.from([0, 40, 80, 120, 255]))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]).toString("base64");
+  const result = await write(portal, "put", "/api/student/passport", {
+    contentType: "image/png",
+    data,
+  });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.equal(
+    (await portal.get("/api/student/context")).body.student.passportUrl,
+    result.body.passportUrl,
+  );
+  assert.equal((await Student.findById(peer._id)).passportUrl, "");
+  assert.equal(
+    (
+      await write(portal, "put", "/api/student/passport", {
+        contentType: "image/svg+xml",
+        data,
+      })
+    ).status,
+    400,
+  );
+});
+
+test("notifications isolate source records, persist reads, renew changed records and enforce school/role access", async () => {
+  await NotificationRead.init();
+  const staff = await Staff.findOne({ schoolId: school._id });
+  const notice = await Announcement.create({
+    schoolId: school._id,
+    createdBy: admin._id,
+    updatedBy: admin._id,
+    authorRole: "school_admin",
+    authorName: admin.name,
+    title: "Notification fixture",
+    body: "Published school notice",
+    scope: "school",
+    recipientRoles: ["student", "parent", "teacher", "school_admin"],
+    publishAt: new Date(Date.now() - 1000),
+    status: "published",
+  });
+  const homework = await HomeworkAssignment.create({
+    schoolId: school._id,
+    staffId: staff._id,
+    sessionId: session._id,
+    termId: term._id,
+    classId: schoolClass._id,
+    subjectId: subject._id,
+    arm: "A",
+    title: "Notification homework",
+    instructions: "Read chapter one",
+    deadline: new Date(Date.now() + 86400000),
+    maxScore: 10,
+    status: "published",
+    cohortIds: [student._id],
+    createdBy: admin._id,
+    updatedBy: admin._id,
+  });
+  const slot = await TimetableEntry.create({
+    schoolId: school._id,
+    sessionId: session._id,
+    termId: term._id,
+    classId: schoolClass._id,
+    arm: "A",
+    kind: "lesson",
+    day: 1,
+    period: "Notification lesson",
+    startMinute: 480,
+    endMinute: 520,
+    subjectId: subject._id,
+    staffId: staff._id,
+    createdBy: admin._id,
+    updatedBy: admin._id,
+  });
+  await School.updateOne(
+    { _id: school._id },
+    { $set: { studentFinanceEnabled: true } },
+  );
+  const feed = await portal.get("/api/notifications");
+  assert.equal(feed.status, 200, JSON.stringify(feed.body));
+  for (const kind of [
+    "announcement",
+    "payment",
+    "result",
+    "homework",
+    "attendance",
+    "timetable",
+  ])
+    assert(
+      feed.body.records.some((r) => r.kind === kind),
+      kind,
+    );
+  assert(!JSON.stringify(feed.body).includes("Private address"));
+  assert(
+    !feed.body.records.some(
+      (r) =>
+        r.path.includes(String(peerPayment._id)) ||
+        r.path.includes(String(foreignCard._id)),
+    ),
+  );
+  const event = feed.body.records.find((r) => r.title === notice.title);
+  const detail = await portal.get("/api/notifications/" + event.key);
+  assert.equal(detail.body.record.details.body, notice.body);
+  assert(detail.body.record.path.includes("notification=" + event.key));
+  assert.equal(
+    (await write(portal, "post", "/api/notifications/read", { key: event.key }))
+      .status,
+    204,
+  );
+  assert(
+    (await portal.get("/api/notifications")).body.records.find(
+      (r) => r.key === event.key,
+    ).read,
+  );
+  assert.equal(
+    (
+      await write(portal, "post", "/api/notifications/read", {
+        key: "f".repeat(64),
+      })
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await write(portal, "post", "/api/notifications/read", {
+        key: event.key,
+        userId: admin.id,
+      })
+    ).status,
+    400,
+  );
+  const another = request.agent(app);
+  await signin(another, "Student-password-123!");
+  assert(
+    (await another.get("/api/notifications")).body.records.find(
+      (r) => r.key === event.key,
+    ).read,
+  );
+  await write(portal, "post", "/api/notifications/read", {
+    before: new Date().toISOString(),
+  });
+  assert.equal((await portal.get("/api/notifications")).body.unread, 0);
+  await Announcement.updateOne(
+    { _id: notice._id },
+    { $inc: { revision: 1 }, $set: { title: "Updated notification fixture" } },
+  );
+  assert(
+    (await portal.get("/api/notifications")).body.records.some(
+      (r) => r.title === "Updated notification fixture" && !r.read,
+    ),
+  );
+  const otherApp = createApp(config),
+    foreignUser = await User.create({
+      name: "Other admin",
+      email: "notification-other@test.local",
+      role: "school_admin",
+      schoolId: foreignSchool._id,
+      passwordHash: await bcrypt.hash("Notification-password-123!", 4),
+    });
+  const foreignClient = request.agent(otherApp);
+  await write(foreignClient, "post", "/api/auth/school-login", {
+    email: foreignUser.email,
+    password: "Notification-password-123!",
+  });
+  assert.equal(
+    (await foreignClient.get("/api/notifications/" + event.key)).status,
+    404,
+  );
+  assert.equal(
+    (
+      await write(foreignClient, "post", "/api/notifications/read", {
+        key: event.key,
+      })
+    ).status,
+    404,
+  );
+  const hash = await bcrypt.hash("Notification-password-123!", 4);
+  const teacherUser = await User.create({
+    name: staff.fullName,
+    email: "notification-teacher@test.local",
+    role: "teacher",
+    schoolId: school._id,
+    staffId: staff._id,
+    passwordHash: hash,
+  });
+  const cookieFor = (user) =>
+    "dev_bigi_session=" +
+    jwt.sign({ version: 0 }, config.JWT_SECRET, {
+      subject: user.id,
+      issuer: "dev-bigi",
+      audience: "dev-bigi-web",
+    });
+  const teacherFeed = await request(app)
+    .get("/api/notifications")
+    .set("Cookie", cookieFor(teacherUser));
+  assert.equal(teacherFeed.status, 200, JSON.stringify(teacherFeed.body));
+  assert(teacherFeed.body.records.some((r) => r.kind === "homework"));
+  assert(
+    !teacherFeed.body.records.some((r) =>
+      ["payment", "attendance"].includes(r.kind),
+    ),
+  );
+  const teacherHomeworkEvent = teacherFeed.body.records.find(
+    (r) => r.kind === "homework",
+  );
+  await Staff.updateOne({ _id: staff._id }, { $set: { subjectIds: [] } });
+  assert.equal(
+    (
+      await request(app)
+        .get("/api/notifications/" + teacherHomeworkEvent.key)
+        .set("Cookie", cookieFor(teacherUser))
+    ).status,
+    404,
+  );
+  await Staff.updateOne(
+    { _id: staff._id },
+    { $set: { subjectIds: [subject._id] } },
+  );
+  const guardianRecord = await Guardian.create({
+    schoolId: school._id,
+    fullName: "Notification Parent",
+    primaryPhone: "08012345678",
+    address: "Parent private address",
+    createdBy: admin._id,
+    updatedBy: admin._id,
+  });
+  const parentUser = await User.create({
+    name: "Notification Parent",
+    email: "notification-parent@test.local",
+    role: "parent",
+    schoolId: school._id,
+    guardianId: guardianRecord._id,
+    passwordHash: hash,
+  });
+  const link = await StudentGuardian.create({
+    schoolId: school._id,
+    studentId: student._id,
+    guardianId: guardianRecord._id,
+    relationship: "guardian",
+    portalVerified: true,
+    createdBy: admin._id,
+    updatedBy: admin._id,
+  });
+  const unverified = await StudentGuardian.create({
+    schoolId: school._id,
+    studentId: peer._id,
+    guardianId: guardianRecord._id,
+    relationship: "guardian",
+    portalVerified: false,
+    createdBy: admin._id,
+    updatedBy: admin._id,
+  });
+  const parentFeed = await request(app)
+    .get("/api/notifications")
+    .set("Cookie", cookieFor(parentUser));
+  assert.equal(parentFeed.status, 200, JSON.stringify(parentFeed.body));
+  assert(
+    parentFeed.body.records.some((r) =>
+      r.path.includes("/children/" + student._id),
+    ),
+  );
+  assert(
+    !parentFeed.body.records.some((r) =>
+      r.path.includes("/children/" + peer._id),
+    ),
+  );
+  const childEvent = parentFeed.body.records[0];
+  await StudentGuardian.updateOne(
+    { _id: link._id },
+    { $set: { portalVerified: false } },
+  );
+  assert.equal(
+    (
+      await request(app)
+        .get("/api/notifications/" + childEvent.key)
+        .set("Cookie", cookieFor(parentUser))
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await request(app)
+        .get("/api/notifications")
+        .set("Cookie", cookieFor(parentUser))
+    ).body.total,
+    0,
+  );
+  await Promise.all([
+    User.deleteMany({ _id: { $in: [teacherUser._id, parentUser._id] } }),
+    Guardian.deleteOne({ _id: guardianRecord._id }),
+    StudentGuardian.deleteMany({ _id: { $in: [link._id, unverified._id] } }),
+  ]);
+  const adminFeed = await adminAgent.get("/api/notifications");
+  assert(adminFeed.body.records.some((r) => r.kind === "payment"));
+  assert(!adminFeed.body.records.some((r) => r.kind === "homework"));
+  await School.updateOne(
+    { _id: school._id },
+    { $set: { studentFinanceEnabled: false } },
+  );
+  assert(
+    !(await portal.get("/api/notifications")).body.records.some(
+      (r) => r.kind === "payment",
+    ),
+  );
+  await Promise.all([
+    Announcement.deleteOne({ _id: notice._id }),
+    HomeworkAssignment.deleteOne({ _id: homework._id }),
+    TimetableEntry.deleteOne({ _id: slot._id }),
+  ]);
 });
 
 test("subjects reflect active configuration and explicitly related teacher names only", async () => {

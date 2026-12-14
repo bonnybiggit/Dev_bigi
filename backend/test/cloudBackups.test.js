@@ -396,7 +396,7 @@ test("expired codes, mail failure and attempt limits fail closed", async () => {
   });
   await assert.rejects(
     failing.recover("request", identity()),
-    /could not be delivered/,
+    /could not be queued/,
   );
   const next = await vault.recover("request", identity());
   for (let n = 0; n < 5; n++)
@@ -513,18 +513,16 @@ test("chunk integrity verification uses one bounded cursor and refuses foreign-s
     .collection("_cloudBackupChunks")
     .updateOne({ _id: `${id}:10` }, { $set: { schoolCode: foreignSchool } });
   await assert.rejects(measured.archiveData(row), /incomplete/);
-  await db
-    .collection("_cloudBackupArchives")
-    .insertOne({
-      _id: foreignId,
-      id: foreignId,
-      schoolCode: foreignSchool,
-      keyId: randomUUID(),
-      bytes: 3,
-      sha256: hash("abc"),
-      status: "complete",
-      createdAt: clock,
-    });
+  await db.collection("_cloudBackupArchives").insertOne({
+    _id: foreignId,
+    id: foreignId,
+    schoolCode: foreignSchool,
+    keyId: randomUUID(),
+    bytes: 3,
+    sha256: hash("abc"),
+    status: "complete",
+    createdAt: clock,
+  });
   clock = new Date(+clock + 601000);
   const challenge = await vault.recover("request", identity());
   const grant = await vault.recover("confirm", {

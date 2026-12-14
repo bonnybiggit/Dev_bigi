@@ -1,5 +1,6 @@
 import { initializeSchoolConfiguration } from "./services/schoolConfiguration.js";
 import { initializeSchoolCodes } from "./models/School.js";
+import { NotificationRead } from "./models/NotificationRead.js";
 import { Staff } from "./models/Staff.js";
 import { Student } from "./models/Student.js";
 import { User } from "./models/User.js";
@@ -37,6 +38,7 @@ import {
 export async function initializeDatabase() {
   await initializeSchoolCodes();
   await Promise.all([
+    NotificationRead.init(),
     Announcement.init(),
     AnnouncementRead.init(),
     AnnouncementAudit.init(),

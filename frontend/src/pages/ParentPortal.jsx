@@ -1,15 +1,7 @@
 import { useEffect, useState } from "react";
-import {
-  Link,
-  Outlet,
-  useNavigate,
-  useParams,
-  useLocation,
-} from "react-router-dom";
-import NoticeNotifications from "../components/NoticeNotifications";
+import { Link, Outlet, useNavigate, useParams } from "react-router-dom";
 import { api, errorMessage } from "../lib/api";
 export default function ParentPortal() {
-  const location = useLocation();
   const { childId } = useParams(),
     navigate = useNavigate();
   const [children, setChildren] = useState(null),
@@ -119,13 +111,6 @@ export default function ParentPortal() {
       </section>
       {childId && children && !child && (
         <p role="alert">Child unavailable. Select a verified child.</p>
-      )}
-      {child && location.pathname.endsWith("/dashboard") && (
-        <NoticeNotifications
-          key={`notices-${childId}`}
-          base={`/parent/children/${childId}/announcements`}
-          to={`/parent/children/${childId}/announcements`}
-        />
       )}
       {child && <Outlet key={childId} />}
     </div>

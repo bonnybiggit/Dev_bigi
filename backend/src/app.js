@@ -4,6 +4,9 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import mongoose from "mongoose";
 import { ZodError } from "zod";
+import { notificationRoutes } from "./routes/notifications.js";
+import { OwnerMessageService } from "./services/ownerMessages.js";
+import { ownerMessageRoutes } from "./routes/ownerMessages.js";
 import { searchRoutes } from "./routes/search.js";
 import { authRoutes } from "./routes/auth.js";
 import { schoolRoutes } from "./routes/schools.js";
@@ -43,8 +46,11 @@ export function createApp(
   const app = express();
   app.disable("x-powered-by");
   app.locals.backups = backups;
+  app.locals.tenantBackups = tenantBackups;
+  app.locals.cloudBackups = cloudBackups;
   app.locals.cloudSync = cloudSync;
   app.locals.licenses = licenses;
+  app.locals.ownerMessages = new OwnerMessageService(config, licenses);
   app.locals.emailOutbox = emailOutbox;
   app.use(
     helmet(),
@@ -58,7 +64,7 @@ export function createApp(
             : config.CLOUD_SYNC_MODE === "receiver" &&
                 req.path === "/api/cloud-sync/receive"
               ? "12mb"
-              : req.path === "/api/school/profile/logo"
+              : ["/api/school/profile/logo", "/api/student/passport"].includes(req.path)
                 ? "360kb"
                 : /^\/api\/(teacher|student)\/homework(?:\/[a-f\d]{24}(?:\/submission)?)?$/i.test(
                       req.path,
@@ -81,6 +87,7 @@ export function createApp(
         req.path === "/cloud-sync/receive"
       ) &&
       req.path !== "/licenses/activation/exchange" &&
+      !(config.LICENSE_MODE === "issuer" && !req.get("origin") && req.path === "/owner-messages/exchange") &&
       !(
         config.LICENSE_MODE === "issuer" &&
         !req.get("origin") &&
@@ -100,7 +107,7 @@ export function createApp(
       );
       const read =
         ["GET", "HEAD", "OPTIONS"].includes(req.method) &&
-        /^\/(student(?:\/|$)|parent(?:\/|$)|branding\/|cloud-sync\/info$|search$|health$)/.test(
+        /^\/(student(?:\/|$)|parent(?:\/|$)|branding\/|cloud-sync\/(?:info|replica)$|licenses\/status$|notifications(?:\/|$)|search$|health$)/.test(
           req.path,
         );
       if (auth || read || req.path === "/cloud-sync/receive") return next();
@@ -131,6 +138,8 @@ export function createApp(
     registrationRoutes(config, licenses, emailOutbox, registrationTransport),
   );
   app.use("/api/auth", authRoutes(config));
+  app.use("/api/notifications", notificationRoutes(config));
+  app.use("/api/owner-messages", ownerMessageRoutes(config, app.locals.ownerMessages, licenses));
   app.use("/api/search", searchRoutes(config));
   app.use("/api/licenses", licenseRoutes(config, licenses));
   app.use(

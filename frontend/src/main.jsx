@@ -5,6 +5,7 @@ import { AuthProvider } from "./context/AuthContext.jsx";
 import App from "./App.jsx";
 import ConnectionStatus from "./components/ConnectionStatus.jsx";
 import "./styles.css";
+import "./ui.css";
 import { brand } from "./lib/branding";
 import { ThemeProvider, initializeTheme } from "./context/ThemeContext";
 initializeTheme();

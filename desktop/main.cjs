@@ -84,6 +84,64 @@ let window,
   quitting = false,
   restarting = false;
 let setupBusy = false;
+let updateBusy = false;
+async function softwareUpdate() {
+  if (updateBusy || !window) return;
+  updateBusy = true;
+  try {
+    const updates = require("./updates.cjs");
+    const config = await updates.readUpdateConfig();
+    if (!config) {
+      await dialog.showMessageBox(window, {
+        type: "info",
+        message: "Secure software updates are not configured for this release.",
+        detail:
+          "Contact Bigi Technologies for a trusted release. School records and offline/LAN access are unaffected.",
+      });
+      return;
+    }
+    const version = app.getVersion();
+    const signed = await updates.checkUpdate(config, version);
+    const next = await updates.verifyManifest(signed, config, version);
+    const decision = await dialog.showMessageBox(window, {
+      type: "question",
+      message: `Download BigiSchool ${next.version}?`,
+      detail:
+        "The signed release, file checksum and Windows publisher certificate will be verified. Installation is manual: create a backup and close BigiSchool before running the verified installer. School data and MongoDB are not changed by downloading.",
+      buttons: ["Cancel", "Download verified update"],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (decision.response !== 1) return;
+    const saved = await dialog.showSaveDialog(window, {
+      title: "Save a new verified BigiSchool installer",
+      defaultPath: path.join(
+        app.getPath("downloads"),
+        `BigiSchool-${next.version}.exe`,
+      ),
+      filters: [{ name: "Windows installer", extensions: ["exe"] }],
+    });
+    if (saved.canceled || !saved.filePath) return;
+    await updates.downloadUpdate(signed, config, version, saved.filePath);
+    await dialog.showMessageBox(window, {
+      type: "info",
+      message: "Verified update saved.",
+      detail:
+        "Create a current encrypted backup, close BigiSchool, then run the saved installer. Keep the existing school data directory and MongoDB release series. The application has not installed or launched the update.",
+    });
+  } catch (error) {
+    await dialog.showMessageBox(window, {
+      type: "warning",
+      message: "Software update was not completed.",
+      detail:
+        error.message +
+        "\nSchool records and offline/LAN access are unaffected. Try again when connected or contact Bigi Technologies.",
+    });
+  } finally {
+    updateBusy = false;
+  }
+}
 let clientRetry,
   loadingClient = false,
   lanInfo;
@@ -375,7 +433,13 @@ if (!app.requestSingleInstanceLock()) {
     .then(async () => {
       Menu.setApplicationMenu(
         Menu.buildFromTemplate([
-          { label: "Application", submenu: [{ role: "quit" }] },
+          {
+            label: "Application",
+            submenu: [
+              { label: "Check for secure updates", click: softwareUpdate },
+              { role: "quit" },
+            ],
+          },
           {
             label: "Connection settings",
             click: () => window?.loadFile(bootFile),
@@ -404,7 +468,7 @@ if (!app.requestSingleInstanceLock()) {
         ]),
       );
       const ses = session.defaultSession;
-      ipcMain.handle("preview:export-root", async (event) => {
+      ipcMain.handle("preview:export-root", async (event, format = "cer") => {
         sender(event);
         if (
           event.senderFrame.url !== bootURL ||
@@ -414,10 +478,23 @@ if (!app.requestSingleInstanceLock()) {
           throw new Error(
             "Root export is available only in Main Server connection settings.",
           );
+        if (!["cer", "ios"].includes(format))
+          throw new Error("Choose a public certificate export format.");
         const result = await dialog.showSaveDialog(window, {
           title: "Export public LAN root certificate",
-          defaultPath: "School-LAN-Root.cer",
-          filters: [{ name: "Public root certificate", extensions: ["cer"] }],
+          defaultPath:
+            format === "ios"
+              ? "School-LAN-Root.mobileconfig"
+              : "School-LAN-Root.cer",
+          filters: [
+            {
+              name:
+                format === "ios"
+                  ? "iPhone/iPad certificate profile"
+                  : "Public root certificate",
+              extensions: [format === "ios" ? "mobileconfig" : "cer"],
+            },
+          ],
         });
         if (result.canceled) return null;
         const destination = path.resolve(result.filePath);
@@ -546,6 +623,10 @@ if (!app.requestSingleInstanceLock()) {
       });
       window.once("ready-to-show", () => {
         if (!verify) window.show();
+      });
+      ipcMain.handle("preview:open-connection", (event) => {
+        sender(event);
+        return window.loadFile(bootFile);
       });
       ipcMain.handle("preview:status", (event) => {
         sender(event);

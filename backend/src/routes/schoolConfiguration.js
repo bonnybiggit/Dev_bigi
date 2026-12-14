@@ -129,6 +129,25 @@ export function schoolConfigurationRoutes() {
     },
   );
 
+  router.delete("/profile/logo", async (req, res) => {
+    z.object({})
+      .strict()
+      .parse(req.body || {});
+    const profile = await mutateConfiguration(
+      req.user.schoolId,
+      async (session) => {
+        const school = await School.findOneAndUpdate(
+          { _id: req.user.schoolId },
+          { $set: { logoUrl: "" } },
+          { new: true, runValidators: true, session },
+        );
+        // Keep immutable image versions for historical documents and backups.
+        return schoolProfile(school);
+      },
+    );
+    res.json({ profile });
+  });
+
   router.get("/sessions", async (req, res) =>
     res.json({
       records: await AcademicSession.find(scope(req)).sort({ startDate: -1 }),

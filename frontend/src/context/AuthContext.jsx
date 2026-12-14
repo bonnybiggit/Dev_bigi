@@ -1,8 +1,11 @@
 import { createContext, useContext, useEffect, useState } from "react";
+import { clearNotificationCache } from "../lib/notifications";
 import { api } from "../lib/api";
 const AuthContext = createContext(null);
 const schoolLoginPath = (user) =>
-  `${user.role === "parent" ? "/parent-login" : user.role === "student" ? "/student-login" : user.role === "teacher" ? "/teacher-login" : user.role === "school_admin" ? "/school-login" : "/login"}${user.schoolId ? `?school=${user.schoolId}` : ""}`;
+  user.recoveryOnly
+    ? "/recovery-login"
+    : `${user.role === "parent" ? "/parent-login" : user.role === "student" ? "/student-login" : user.role === "teacher" ? "/teacher-login" : user.role === "school_admin" ? "/school-login" : "/login"}${user.schoolId ? `?school=${user.schoolId}` : ""}`;
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [school, setSchool] = useState(null);
@@ -60,8 +63,20 @@ export function AuthProvider({ children }) {
     setUser(data.user);
     setSchool(data.school);
   };
+  const recoveryLogin = async (credentials) => {
+    const { data } = await api.post("/auth/recovery-login", credentials);
+    setUser(data.user);
+    setSchool(data.school);
+    setLoginPath("/recovery-login");
+  };
   const logout = async () => {
     await api.post("/auth/logout");
+    clearNotificationCache(user);
+    setLoginPath(
+      user?.schoolId
+        ? `/portals?school=${encodeURIComponent(user.schoolId)}`
+        : "/portals",
+    );
     setUser(null);
     setSchool(null);
   };
@@ -76,6 +91,7 @@ export function AuthProvider({ children }) {
         login,
         logout,
         changePassword,
+        recoveryLogin,
       }}
     >
       {children}

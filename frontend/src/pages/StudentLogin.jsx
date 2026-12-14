@@ -1,29 +1,34 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { Navigate } from "react-router-dom";
-import { Eye, EyeOff } from "lucide-react";
-import Brand from "../components/Brand";
-import { ThemeControl } from "../context/ThemeContext";
-import PoweredBy from "../components/PoweredBy";
+import { Eye, EyeOff, LockKeyhole, GraduationCap } from "lucide-react";
+import AuthFrame from "../components/AuthFrame";
+import LoginSchoolPicker from "../components/LoginSchoolPicker";
 import { useAuth } from "../context/AuthContext";
 import { dashboardPath } from "../lib/navigation";
 import { errorMessage } from "../lib/api";
 import useLoginSchool from "../hooks/useLoginSchool";
 export default function StudentLogin() {
-  const { user, login } = useAuth();
-  const { school, schoolId, setSchoolId } = useLoginSchool();
-  const [show, setShow] = useState(false),
+  const { user, loading, login } = useAuth(),
+    context = useLoginSchool();
+  const [visible, setVisible] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  if (loading)
+    return <div className="screen-loading">Opening your workspace...</div>;
   if (user) return <Navigate to={dashboardPath(user)} replace />;
-  async function submit(e) {
-    e.preventDefault();
-    setBusy(true);
+  async function submit(event) {
+    event.preventDefault();
     setError("");
-    const form = new FormData(e.currentTarget);
+    if (!/^[a-f\d]{24}$/i.test(context.schoolId))
+      return setError(
+        "Choose your school and wait for its details to load before signing in.",
+      );
+    setBusy(true);
+    const form = new FormData(event.currentTarget);
     try {
       await login(
         {
-          schoolId: form.get("schoolId").trim(),
+          schoolId: context.schoolId,
           admissionNumber: form.get("admissionNumber").trim(),
           password: form.get("password"),
         },
@@ -38,71 +43,63 @@ export default function StudentLogin() {
     }
   }
   return (
-    <div className="password-page student-login">
-      <div className="login-theme no-print">
-        <ThemeControl />
-      </div>
-      <section className="password-card">
-        <Brand school={school} />
+    <AuthFrame school={context.school} schoolQuery={context.schoolQuery}>
+      <div className="auth-heading">
+        <div className="eyebrow">STUDENT PORTAL</div>
         <h1>Student sign in</h1>
-        <p>
-          Use the school ID and admission number given to you by your school.
-        </p>
-        <form onSubmit={submit}>
-          <label>
-            School ID
-            <input
-              name="schoolId"
-              value={schoolId}
-              onChange={(e) => setSchoolId(e.target.value.trim())}
-              required
-              pattern="[a-fA-F0-9]{24}"
-              maxLength={24}
-              autoComplete="organization"
-            />
-          </label>
-          <label>
-            Admission number
-            <input
-              name="admissionNumber"
-              required
-              maxLength={40}
-              autoComplete="username"
-            />
-          </label>
-          <label>
-            Password
-            <input
-              name="password"
-              type={show ? "text" : "password"}
-              required
-              maxLength={72}
-              autoComplete="current-password"
-            />
-          </label>
+        <p>Use the admission number and password provided by your school.</p>
+      </div>
+      <form className="auth-form" onSubmit={submit}>
+        <LoginSchoolPicker {...context} required />
+        <label htmlFor="admissionNumber">Admission number</label>
+        <div className="input-icon">
+          <GraduationCap size={18} aria-hidden="true" />
+          <input
+            id="admissionNumber"
+            name="admissionNumber"
+            required
+            maxLength={40}
+            autoComplete="username"
+            placeholder="Your admission number"
+          />
+        </div>
+        <label htmlFor="password">Password</label>
+        <div className="input-icon">
+          <LockKeyhole size={18} aria-hidden="true" />
+          <input
+            id="password"
+            name="password"
+            type={visible ? "text" : "password"}
+            required
+            maxLength={72}
+            autoComplete="current-password"
+            placeholder="Enter your password"
+          />
           <button
             type="button"
-            className="btn secondary"
-            aria-label={show ? "Hide password" : "Show password"}
-            onClick={() => setShow((v) => !v)}
+            className="password-toggle"
+            aria-label={visible ? "Hide password" : "Show password"}
+            aria-pressed={visible}
+            onClick={() => setVisible((v) => !v)}
           >
-            {show ? <EyeOff size={16} /> : <Eye size={16} />}
-            {show ? "Hide password" : "Show password"}
+            {visible ? <EyeOff size={18} /> : <Eye size={18} />}
           </button>
-          {error && (
-            <div className="alert error" role="alert">
-              {error}
-            </div>
-          )}
-          <button className="btn primary login-submit" disabled={busy}>
-            {busy ? "Signing in..." : "Sign in"}
-          </button>
-        </form>
-        <p>Forgot your password? Ask your school administrator for help.</p>
-        <footer className="no-print">
-          <PoweredBy />
-        </footer>
-      </section>
-    </div>
+        </div>
+        {error && (
+          <div className="alert error" role="alert">
+            {error}
+          </div>
+        )}
+        <button
+          className="btn primary auth-submit"
+          disabled={busy || context.detecting}
+        >
+          {busy ? "Signing in..." : "Sign in"}
+        </button>
+      </form>
+      <p className="auth-help">
+        Forgot your password? Ask your school administrator for help.
+      </p>
+    </AuthFrame>
   );
 }

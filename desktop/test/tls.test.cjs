@@ -92,6 +92,33 @@ test(
         ),
       /fingerprint changed/,
     );
+    const profileFile = path.join(folder, "School-LAN-Root.mobileconfig");
+    exportRootCertificate(
+      identity.rootCertificate,
+      profileFile,
+      identity.rootFingerprint,
+    );
+    const profile = fs.readFileSync(profileFile, "utf8");
+    assert(profile.includes("com.apple.security.root"));
+    const embedded = new X509Certificate(
+      Buffer.from(
+        profile.match(/<data>([A-Za-z0-9+/=]+)<\/data>/)[1],
+        "base64",
+      ),
+    );
+    assert.equal(embedded.fingerprint256, root.fingerprint256);
+    assert.equal((profile.match(/<key>PayloadType<\/key>/g) || []).length, 2);
+    assert(!profile.includes("PRIVATE KEY"));
+    assert(!profile.includes(password));
+    assert.throws(
+      () =>
+        exportRootCertificate(
+          identity.rootCertificate,
+          profileFile,
+          identity.rootFingerprint,
+        ),
+      /EEXIST/,
+    );
     const server = https.createServer(identity, (_req, res) =>
       res.end("trusted LAN"),
     );

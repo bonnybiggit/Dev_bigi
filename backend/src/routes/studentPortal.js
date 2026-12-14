@@ -1,4 +1,5 @@
-﻿import { Router } from "express";
+﻿import { decodeLogo, logoInput } from "../services/branding.js";
+import { Router } from "express";
 import { z } from "zod";
 import {
   authenticate,
@@ -114,6 +115,21 @@ export function studentPortalRoutes(config, { parent = false } = {}) {
       if (!req.student) fail(404, "Child not found.");
       next();
     });
+  if (!parent)
+    router.put("/passport", async (req, res) => {
+      if (config.CLOUD_SYNC_MODE === "receiver")
+        fail(403, "Upload your passport on the school LAN.");
+      const input = logoInput.parse(req.body);
+      const bytes = decodeLogo(input);
+      const passportUrl =
+        "data:" + input.contentType + ";base64," + bytes.toString("base64");
+      await Student.updateOne(
+        { _id: req.student._id, schoolId: req.user.schoolId },
+        { $set: { passportUrl, updatedBy: req.user._id } },
+        { runValidators: true },
+      );
+      res.json({ passportUrl });
+    });
   router.use("/timetable", timetableRoutes());
   router.use("/homework", homeworkRoutes({ parent }));
   router.use("/announcements", announcementRoutes());
@@ -178,7 +194,7 @@ export function studentPortalRoutes(config, { parent = false } = {}) {
     const schoolId = req.user.schoolId;
     const [student, schoolClass, sessions, terms] = await Promise.all([
       Student.findOne({ _id: req.student._id, schoolId }).select(
-        "firstName middleName lastName admissionNumber classId arm sessionId admissionDate status",
+        "firstName middleName lastName admissionNumber classId arm sessionId admissionDate status passportUrl",
       ),
       SchoolClass.findOne({ _id: req.student.classId, schoolId }).select(
         "name status arms inactiveArms",

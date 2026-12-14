@@ -1,0 +1,72 @@
+// Disposable, real-API visual audit host. Never loads a configured/live database.
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
+import mongoose from "mongoose";
+import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
+import express from "express";
+import { createServer } from "vite";
+import { createApp } from "../backend/src/app.js";
+import { initializeDatabase } from "../backend/src/initializeDatabase.js";
+import { LicenseService } from "../backend/src/services/licenses.js";
+import { User } from "../backend/src/models/User.js";
+import { Staff } from "../backend/src/models/Staff.js";
+import { Guardian } from "../backend/src/models/Guardian.js";
+import { StudentGuardian } from "../backend/src/models/StudentGuardian.js";
+import { HomeworkAssignment } from "../backend/src/models/Homework.js";
+import { Announcement } from "../backend/src/models/Announcement.js";
+import { TimetableEntry } from "../backend/src/models/Timetable.js";
+
+if (!process.argv.includes("--isolated")) throw Error("Use --isolated; this host is for disposable test data only.");
+const root=fileURLToPath(new URL("../",import.meta.url));
+const resume=process.argv.includes("--resume");
+const previous=resume?JSON.parse(await fs.readFile(path.join(root,".local/ui-audit-current.json"),"utf8")):null;
+const run=previous?.run||path.join(root,".local","ui-audit-"+Date.now());await fs.mkdir(run,{recursive:true});
+if(previous)await fs.writeFile(path.join(run,"previous-host.json"),JSON.stringify(previous,null,2));
+// Reuse the existing portal test initializer without executing its tests.
+const testFile=path.join(root,"backend/test/studentPortal.test.js"), source=await fs.readFile(testFile,"utf8");
+const start=source.indexOf("before("), bodyStart=source.indexOf("  async () => {",start)+"  async () => {".length;
+const body=source.slice(bodyStart,source.indexOf("    app = createApp(config);",bodyStart)).replace("mongo.getUri()",'mongo.getUri("ui_audit_disposable")').replace('instanceOpts: [{ launchTimeout: 60000 }]','instanceOpts: [{ launchTimeout: 60000, args: ["--wiredTigerEngineConfigString", "log=(file_max=10MB)"] }]');
+const helper=path.join(root,"backend/test/.ui-audit-fixture-"+Date.now()+".js");
+await fs.writeFile(helper,source.slice(0,start)+`\nexport async function auditFixture(){${body}\nreturn {mongo,owner,school,admin,student,schoolClass,subject,session,term,exam,card,invoice,payment};}\n`);
+let fixture,vite,server;
+try {
+  fixture=await (await import(new URL("file:///"+helper.replaceAll("\\","/")))).auditFixture();
+  await initializeDatabase();
+  const {school,admin,owner,student,schoolClass,subject,session,term,exam,card,invoice,payment}=fixture;
+  school.name="BigiSchool Demonstration Academy";school.address="12 Learning Avenue, Ikeja";school.state="Lagos";school.studentFinanceEnabled=true;school.backupOwnerId=admin._id;await school.save();
+  admin.name="Amina Administrator";await admin.save();
+  const hash=await bcrypt.hash("Isolated-visual-audit-2026!",4),staff=await Staff.findOne({schoolId:school._id});
+  const teacher=await User.create({name:staff.fullName,email:"audit-teacher@example.test",role:"teacher",schoolId:school._id,staffId:staff._id,passwordHash:hash});
+  const pupil=await User.create({name:"Ada Student",email:"audit-student@portal.invalid",role:"student",schoolId:school._id,studentId:student._id,passwordHash:hash});
+  const guardian=await Guardian.create({schoolId:school._id,fullName:"Grace Student",primaryPhone:"08012345678",email:"parent@example.test",address:"24 Learning Avenue",createdBy:admin._id,updatedBy:admin._id});
+  await StudentGuardian.create({schoolId:school._id,studentId:student._id,guardianId:guardian._id,relationship:"mother",isPrimary:true,isActive:true,portalVerified:true,createdBy:admin._id,updatedBy:admin._id});
+  const parent=await User.create({name:guardian.fullName,email:"audit-parent@example.test",role:"parent",schoolId:school._id,guardianId:guardian._id,passwordHash:hash});
+  const passwordUser=await User.create({name:"Password setup",email:"audit-password@example.test",role:"school_admin",schoolId:school._id,passwordHash:hash,mustChangePassword:true});
+  const homework=await HomeworkAssignment.create({schoolId:school._id,staffId:staff._id,sessionId:session._id,termId:term._id,classId:schoolClass._id,subjectId:subject._id,arm:"A",title:"Fractions in everyday life",instructions:"Complete the questions and explain your working.",deadline:new Date(Date.now()+7*86400000),maxScore:20,status:"published",cohortIds:[student._id],className:schoolClass.name,subjectName:subject.name,teacherName:staff.fullName,publishedAt:new Date(),createdBy:teacher._id,updatedBy:teacher._id});
+  await TimetableEntry.create({schoolId:school._id,sessionId:session._id,termId:term._id,classId:schoolClass._id,subjectId:subject._id,staffId:staff._id,arm:"A",kind:"lesson",day:1,period:"Morning mathematics",startMinute:480,endMinute:520,className:schoolClass.name,subjectName:subject.name,staffName:staff.fullName,createdBy:admin._id,updatedBy:admin._id});
+  await Announcement.create({schoolId:school._id,createdBy:admin._id,updatedBy:admin._id,authorRole:"school_admin",authorName:admin.name,title:"End-of-term family meeting",body:"Parents and guardians are invited to our term review. Please check your child's individual timetable before visiting.",scope:"school",recipientRoles:["school_admin","teacher","student","parent"],publishAt:new Date(Date.now()-60000),status:"published"});
+  const keys=generateKeyPairSync("ed25519");
+  const config={NODE_ENV:"test",JWT_SECRET:"isolated-ui-audit-secret-".repeat(3),FRONTEND_ORIGIN:"http://127.0.0.1",BACKUPS_ENABLED:false,TENANT_BACKUPS_ENABLED:true,TENANT_BACKUP_DIRECTORY:path.join(run,"test-backups"),LICENSE_MODE:"issuer",LICENSE_OWNER_ID:String(owner._id),LICENSE_INSTALLATION_ID:randomUUID(),LICENSE_PUBLIC_KEY:keys.publicKey,LICENSE_PRIVATE_KEY:keys.privateKey,SELF_REGISTRATION_ENABLED:true,SELF_REGISTRATION_PACKAGE_ID:"standard",EMAIL_NOTIFICATIONS_ENABLED:false,CLOUD_SYNC_MODE:"off",CLOUD_SYNC_PEERS:[]};
+  const licenses=new LicenseService(config);await licenses.savePackage({id:"standard",name:"Standard",currency:"NGN",priceMinor:4500000,trialDays:7,enabled:true},owner);
+  const signed=await licenses.issue({schoolCode:school.schoolCode,schoolName:school.name,installationId:config.LICENSE_INSTALLATION_ID,packageId:"standard",kind:"trial",trialPeriod:"term",term:"First term pilot",startsAt:new Date(Date.now()-86400000).toISOString(),expiresAt:new Date(Date.now()+60*86400000).toISOString(),reason:"Disposable visual audit"},owner);
+  await licenses.install(signed.token,school.schoolCode,admin);
+  const host=express();let api;
+  host.get("/.audit/refresh",(_req,res)=>{vite?.moduleGraph.invalidateAll();res.sendStatus(204);});
+  const users={owner,school_admin:admin,teacher,student:pupil,parent,password:passwordUser};
+  host.get("/.audit/login/:role",(req,res)=>{const user=users[req.params.role];if(!user)res.clearCookie("dev_bigi_session");else res.cookie("dev_bigi_session",jwt.sign({version:user.sessionVersion||0},config.JWT_SECRET,{subject:String(user._id),issuer:"dev-bigi",audience:"dev-bigi-web",expiresIn:"12h"}),{httpOnly:true,sameSite:"lax"});const next=String(req.query.to||"/");res.redirect(next.startsWith("/")&&!next.startsWith("//")?next:"/");});
+  host.get("/api/connection",(_req,res)=>res.json({mode:"server",serverUrl:null}));
+  host.use((req,res,next)=>req.path.startsWith("/api/")?api(req,res,next):next());
+  vite=await createServer({root:path.join(root,"frontend"),envDir:false,define:{"import.meta.env.VITE_API_URL":JSON.stringify("/api")},configFile:path.join(root,"frontend/vite.config.js"),server:{middlewareMode:true,hmr:false,watch:{ignored:["**/*"]}},logLevel:"error"});host.use(vite.middlewares);
+  server=await new Promise(resolve=>{const s=host.listen(0,"127.0.0.1",()=>resolve(s));});
+  const origin=`http://127.0.0.1:${server.address().port}`;config.FRONTEND_ORIGIN=origin;api=createApp(config,{licenses});
+  const ids=Object.fromEntries(Object.entries({school,student,guardian,homework,exam,card,invoice,payment,staff,schoolClass,subject,session,term}).map(([key,value])=>[key,String(value._id)]));
+  const metadata={origin,run,ids,schoolCode:school.schoolCode,isolated:true};await fs.writeFile(path.join(root,".local/ui-audit-current.json"),JSON.stringify(metadata,null,2));
+  // Seed document previews through the real local API, only on this fixture.
+  const cookie=`dev_bigi_session=${jwt.sign({version:0},config.JWT_SECRET,{subject:String(admin._id),issuer:"dev-bigi",audience:"dev-bigi-web"})}`;
+  const catalog=await fetch(origin+"/api/school/forms/catalog",{headers:{Cookie:cookie}}).then(r=>r.json());await fs.writeFile(path.join(run,"catalog.json"),JSON.stringify(catalog,null,2));
+  console.log(JSON.stringify(metadata));
+  await new Promise(resolve=>{process.once("SIGINT",resolve);process.once("SIGTERM",resolve);});
+} finally {await new Promise(resolve=>server?server.close(resolve):resolve());await vite?.close();await mongoose.disconnect();await fixture?.mongo.stop();await fs.rm(helper,{force:true});}

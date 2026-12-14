@@ -160,6 +160,75 @@ test("concurrent real transactions cannot allocate one receipt twice or overwrit
     (await licenses.table("Payments").findOne({ _id: receipt._id })).licenseId,
   );
 });
+test("owner-issued one-term pilots remain free, bounded and installation-bound through extensions", async () => {
+  const target = await school("Synthetic Pilot School");
+  const begin = new Date(Date.now() - DAY).toISOString();
+  const end = new Date(Date.now() + 90 * DAY).toISOString();
+  const initial = await consoleService.issue(
+    command(target, null, {
+      kind: "trial",
+      trialPeriod: "term",
+      term: "2026/2027 First Term Pilot",
+      startsAt: begin,
+      expiresAt: end,
+    }),
+    owner,
+  );
+  assert.equal(initial.payload.amountMinor, 0);
+  assert.equal(initial.payload.kind, "trial");
+  assert.equal(initial.payload.expiresAt, end);
+  assert.equal(initial.payload.schoolCode, target.schoolCode);
+  await assert.rejects(
+    consoleService.issue(
+      command(target, null, {
+        kind: "trial",
+        trialPeriod: "term",
+        startsAt: begin,
+        expiresAt: new Date(Date.now() + 80 * DAY).toISOString(),
+      }),
+      owner,
+    ),
+    /extend the expiry/,
+  );
+  await assert.rejects(
+    consoleService.issue(
+      command(target, null, {
+        kind: "trial",
+        trialPeriod: "term",
+        installationId: randomUUID(),
+        startsAt: begin,
+        expiresAt: new Date(Date.now() + 100 * DAY).toISOString(),
+      }),
+      owner,
+    ),
+    /retain its installation/,
+  );
+  // Individually valid dates must not extend the retained pilot past the total cap.
+  await assert.rejects(
+    consoleService.issue(
+      command(target, null, {
+        kind: "trial",
+        trialPeriod: "term",
+        startsAt: new Date(Date.now() + 80 * DAY).toISOString(),
+        expiresAt: new Date(Date.now() + 400 * DAY).toISOString(),
+      }),
+      owner,
+    ),
+    /including extensions/,
+  );
+  const extended = await consoleService.issue(
+    command(target, null, {
+      kind: "trial",
+      trialPeriod: "term",
+      startsAt: begin,
+      expiresAt: new Date(Date.now() + 100 * DAY).toISOString(),
+    }),
+    owner,
+  );
+  assert.equal(extended.payload.previousLicenseId, initial.payload.licenseId);
+  assert.equal(extended.payload.amountMinor, 0);
+  assert.equal(extended.payload.startsAt, initial.payload.startsAt);
+});
 test("failed real transactions leave confirmed money unallocated; trial renewal preserves school code", async () => {
   const target = await school("Synthetic Rollback School"),
     receipt = await consoleService.confirmPayment(

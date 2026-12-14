@@ -4,7 +4,14 @@ import { timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import brand from "../../../branding/brand.json" with { type: "json" };
 
-export function desktopGateway({ origin, token, frontend, api, lan = false }) {
+export function desktopGateway({
+  origin,
+  token,
+  frontend,
+  api,
+  lan = false,
+  connection = null,
+}) {
   const app = express();
   const expected = Buffer.from(token || "");
   app.disable("x-powered-by");
@@ -33,12 +40,10 @@ export function desktopGateway({ origin, token, frontend, api, lan = false }) {
       if (req.path === "/api/desktop/setup" && req.method === "GET")
         return res.json({ setupRequired: false, remote: true });
       if (/^\/api\/(?:desktop|backups)(?:\/|$)/.test(req.path))
-        return res
-          .status(403)
-          .json({
-            message:
-              "Use the Main Server desktop for installation and backup administration.",
-          });
+        return res.status(403).json({
+          message:
+            "Use the Main Server desktop for installation and backup administration.",
+        });
       next();
     });
   app.use(
@@ -57,6 +62,29 @@ export function desktopGateway({ origin, token, frontend, api, lan = false }) {
         },
       },
     }),
+  );
+  app.get("/api/connection", (_req, res) =>
+    res.json(
+      connection
+        ? {
+            mode:
+              connection.mode === "remote"
+                ? "remote"
+                : lan
+                  ? "client"
+                  : connection.mode,
+            serverUrl: connection.serverUrl,
+            portalUrl: connection.portalUrl,
+            fingerprint: connection.fingerprint,
+            rootFingerprint: connection.rootFingerprint,
+            expiresAt: connection.expiresAt,
+            qrDataUrl: connection.qrDataUrl,
+          }
+        : {
+            mode: lan ? "client" : "standalone",
+            serverUrl: lan ? origin : null,
+          },
+    ),
   );
   app.use((req, res, next) => {
     let decoded;

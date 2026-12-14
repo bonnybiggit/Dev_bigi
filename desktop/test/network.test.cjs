@@ -72,3 +72,36 @@ test("connection modes reject plaintext, public hosts, credentials, paths and mi
     false,
   );
 });
+
+test("LAN setup accepts a private IP shortcut and formatted fingerprints without weakening validation", () => {
+  assert.deepEqual(
+    connectionInput({
+      mode: "client",
+      serverUrl: " 192.168.1.20 ",
+      fingerprint: "ab ".repeat(32),
+    }),
+    {
+      mode: "client",
+      serverUrl: "https://192.168.1.20:5443",
+      fingerprint: "AB".repeat(32),
+    },
+  );
+  assert.equal(
+    connectionInput({ mode: "server", serverUrl: "192.168.1.20:5444" })
+      .serverUrl,
+    "https://192.168.1.20:5444",
+  );
+  for (const serverUrl of [
+    "8.8.8.8",
+    "school.example.com",
+    "192.168.1.20:27028",
+    "http://192.168.1.20:5443",
+  ])
+    assert.throws(() =>
+      connectionInput({
+        mode: "client",
+        serverUrl,
+        fingerprint: "AB".repeat(32),
+      }),
+    );
+});

@@ -93,6 +93,8 @@ try {
     "environment.cjs",
     "customer-config.cjs",
     "customer-config.json",
+    "updates.cjs",
+    "update-config.json",
     "location.cjs",
     "licensing.cjs",
     "mongo.cjs",

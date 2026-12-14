@@ -27,6 +27,16 @@ export const announcementInput = z
       .min(1)
       .max(4)
       .refine((v) => new Set(v).size === v.length),
+    targetClassIds: z
+      .array(objectId)
+      .max(100)
+      .default([])
+      .refine((v) => new Set(v).size === v.length),
+    recipientIds: z
+      .array(objectId)
+      .max(200)
+      .default([])
+      .refine((v) => new Set(v).size === v.length),
     sessionId: objectId.nullable().default(null),
     termId: objectId.nullable().default(null),
     classId: objectId.nullable().default(null),
@@ -41,13 +51,19 @@ export const announcementInput = z
     reason: reasonInput,
   })
   .strict();
-export const noticeView = (row) => ({
+export const noticeView = (row, targets = false) => ({
   _id: row._id,
   title: row.title,
   body: row.body,
   priority: row.priority,
   scope: row.scope,
   recipientRoles: row.recipientRoles,
+  ...(targets
+    ? {
+        targetClassIds: row.targetClassIds || [],
+        recipientIds: row.recipientIds || [],
+      }
+    : {}),
   sessionId: row.sessionId,
   termId: row.termId,
   classId: row.classId,
@@ -59,6 +75,7 @@ export const noticeView = (row) => ({
   revision: row.revision,
   authorName: row.authorName,
   authorRole: row.authorRole,
+  privateOwner: row.privateOwner === true,
   updatedAt: row.updatedAt,
   className: row.className,
   subjectName: row.subjectName,
@@ -76,6 +93,7 @@ async function authorStaff(row, transaction = null) {
 export async function manageNotice(req, id, transaction = null) {
   const row = await Announcement.findOne({
     _id: id,
+    privateOwner: { $ne: true },
     schoolId: req.user.schoolId,
     ...(req.user.role === "teacher" ? { createdBy: req.user._id } : {}),
   }).session(transaction);
@@ -93,6 +111,41 @@ export async function manageNotice(req, id, transaction = null) {
   return row;
 }
 async function validateTarget(req, row, input, transaction) {
+  const classIds = input.targetClassIds || [],
+    userIds = input.recipientIds || [];
+  if (row.authorRole === "teacher" && (classIds.length || userIds.length))
+    fail(403, "Teachers must use their assigned class scope.");
+  if (classIds.length) {
+    if (
+      input.scope !== "school" ||
+      input.recipientRoles.includes("school_admin")
+    )
+      fail(
+        400,
+        "Class selectors require school scope and class-associated recipient roles.",
+      );
+    if (
+      (await SchoolClass.countDocuments({
+        schoolId: req.user.schoolId,
+        _id: { $in: classIds },
+        status: "active",
+      }).session(transaction)) !== classIds.length
+    )
+      fail(400, "Choose active classes in this school.");
+  }
+  if (
+    userIds.length &&
+    (await User.countDocuments({
+      schoolId: req.user.schoolId,
+      _id: { $in: userIds },
+      role: { $in: input.recipientRoles },
+      isActive: true,
+    }).session(transaction)) !== userIds.length
+  )
+    fail(
+      400,
+      "Choose active recipients with the selected roles in this school.",
+    );
   if (input.expiresAt && input.expiresAt <= input.publishAt)
     fail(400, "Expiry must follow the publishing date.");
   if (input.scope === "school") {
@@ -186,13 +239,15 @@ export async function saveNotice(req, input, id = null) {
     if (id && row.revision !== input.revision)
       fail(409, "Notice changed. Reload before editing.");
     const names = await validateTarget(req, row, input, transaction);
-    const before = id ? noticeView(row) : null;
+    const before = id ? noticeView(row, true) : null;
     for (const key of [
       "title",
       "body",
       "priority",
       "scope",
       "recipientRoles",
+      "targetClassIds",
+      "recipientIds",
       "sessionId",
       "termId",
       "classId",
@@ -215,12 +270,12 @@ export async function saveNotice(req, input, id = null) {
           action: id ? "edited" : "created",
           reason: input.reason,
           before,
-          after: noticeView(row),
+          after: noticeView(row, true),
         },
       ],
       { session: transaction },
     );
-    return noticeView(row);
+    return noticeView(row, true);
   });
 }
 export async function stateNotice(req, id, input) {
@@ -258,7 +313,53 @@ export async function stateNotice(req, id, input) {
   });
 }
 export async function eligible(req, row, transaction = null) {
+  if (!same(row.schoolId, req.user.schoolId)) return false;
+  if (row.privateOwner && req.user.role !== "school_admin") return false;
   if (!row.recipientRoles.includes(req.user.role)) return false;
+  if (
+    row.recipientIds?.length &&
+    !row.recipientIds.some((id) => same(id, req.user._id))
+  )
+    return false;
+  if (row.targetClassIds?.length) {
+    const active = await SchoolClass.find({
+      schoolId: row.schoolId,
+      _id: { $in: row.targetClassIds },
+      status: "active",
+    }).session(transaction);
+    if (req.student) {
+      if (
+        !active.some(
+          (c) =>
+            same(c._id, req.student.classId) &&
+            !c.inactiveArms.includes(req.student.arm),
+        )
+      )
+        return false;
+    } else if (req.user.role === "teacher") {
+      const staff = await Staff.findOne({
+        _id: req.user.staffId,
+        schoolId: row.schoolId,
+        status: "active",
+        category: "teaching",
+      }).session(transaction);
+      if (!staff) return false;
+      if (staff.assignmentMode === "explicit") {
+        if (
+          !(await TeacherAssignment.exists({
+            schoolId: row.schoolId,
+            staffId: staff._id,
+            classId: { $in: active.map((c) => c._id) },
+            status: "active",
+          }).session(transaction))
+        )
+          return false;
+      } else if (
+        !active.some((c) => staff.classIds.some((id) => same(id, c._id)))
+      )
+        return false;
+    } else return false;
+  }
   if (
     row.authorRole === "teacher" &&
     !(await teacherScope(
@@ -452,5 +553,13 @@ export async function noticeContext(req) {
           }
   if (req.user.role === "teacher")
     return { choices, roles: ["student", "parent"] };
-  return { sessions, terms, classes, subjects, choices, roles };
+  const recipients = await User.find({
+    schoolId,
+    isActive: true,
+    role: { $in: roles },
+  })
+    .select("name role studentId guardianId")
+    .sort({ name: 1 })
+    .limit(2000);
+  return { sessions, terms, classes, subjects, choices, roles, recipients };
 }

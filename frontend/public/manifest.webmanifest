@@ -1,0 +1,24 @@
+{
+  "id": "/",
+  "name": "BigiSchool",
+  "short_name": "BigiSchool",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#101e38",
+  "background_color": "#101e38",
+  "icons": [
+    {
+      "src": "/icons/bigischool-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/bigischool-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

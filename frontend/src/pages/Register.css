@@ -1,0 +1,70 @@
+.registration-page {
+  padding: clamp(12px, 4vw, 40px);
+  align-items: center;
+}
+.registration-page .auth-card {
+  max-width: 660px;
+  overflow-wrap: anywhere;
+}
+.registration-page h1 {
+  font-size: 26px;
+  margin: 0 0 12px;
+}
+.registration-page h2 {
+  font-size: 17px;
+  margin: 0;
+}
+.registration-page p {
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 12px 0;
+}
+.registration-page form > fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.registration-page form > fieldset > label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  margin: 14px 0;
+}
+.registration-page label :is(input:not([type="checkbox"]), select, textarea) {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px;
+  font-size: 16px;
+  font-weight: 400;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--text-main);
+}
+.registration-page .btn {
+  margin: 5px 6px 5px 0;
+  white-space: normal;
+  max-width: 100%;
+  height: auto;
+  min-height: 42px;
+}
+.registration-page .btn.primary {
+  width: 100%;
+  margin-right: 0;
+}
+.registration-page a {
+  color: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+}
+.registration-page .location-fields {
+  min-width: 0;
+}
+@media (max-width: 540px) {
+  .registration-page .configuration-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

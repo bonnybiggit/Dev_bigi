@@ -24,6 +24,8 @@ const Homework = lazy(() => import("./pages/Homework"));
 import Register from "./pages/Register";
 import RecoveryLogin from "./pages/RecoveryLogin";
 import PortalSelection from "./pages/PortalSelection";
+import Landing from "./pages/Landing";
+import { PublicInfo } from "./components/PublicSupport";
 import Login from "./pages/Login";
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Backups = lazy(() => import("./pages/Backups"));
@@ -65,6 +67,8 @@ function Protected({ role, passwordPage = false }) {
     return <Navigate to="/school-recovery" replace />;
   if (loading)
     return <div className="screen-loading">Opening your workspace…</div>;
+  // The signed-in Super Admin dashboard still owns the index route.
+  if (!user && location.pathname === "/") return <Landing />;
   if (!user)
     return (
       <Navigate
@@ -106,6 +110,9 @@ export default function App() {
           }
         >
           <Routes>
+            <Route path="/help" element={<PublicInfo page="help" />} />
+            <Route path="/terms" element={<PublicInfo page="terms" />} />
+            <Route path="/contact" element={<PublicInfo page="contact" />} />
             <Route path="/register" element={<Register />} />
             <Route path="/recovery-login" element={<RecoveryLogin />} />
             <Route path="/portals" element={<PortalSelection />} />

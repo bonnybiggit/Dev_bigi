@@ -497,8 +497,8 @@ async function application(mode) {
     : mode === "seed"
       ? ["src/scripts/seed.js"]
       : mode === "dev"
-        ? ["--watch", "src/server.js"]
-        : ["src/server.js"];
+        ? ["--watch", "src/server.js", "--isolated-local"]
+        : ["src/server.js", "--isolated-local"];
   const child = spawn(process.execPath, args, {
     cwd: path.join(root, frontend ? "frontend" : "backend"),
     env: childEnv,

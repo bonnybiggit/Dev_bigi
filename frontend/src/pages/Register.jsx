@@ -1,7 +1,48 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import "./Register.css";
 import { Link } from "react-router-dom";
-import { api, errorMessage } from "../lib/api";
+import { api } from "../lib/api";
 const LocationFields = lazy(() => import("../components/LocationFields"));
+function detailsError(account, school) {
+  for (const [label, value] of [
+    ["administrator name", account.adminName],
+    ["school name", school.name],
+    ["country", school.country],
+    ["town or city", school.city],
+  ]) {
+    if (value.trim().length < 2)
+      return "Enter at least two characters for the " + label + ".";
+  }
+  if (
+    account.password.length < 12 ||
+    new TextEncoder().encode(account.password).length > 72
+  )
+    return "Use 12 to 72 characters for your password. Some characters take more than one byte, and the limit is 72 bytes.";
+  if (account.password !== account.confirmation)
+    return "Passwords do not match. Enter the same password in both fields.";
+  const phone = school.phone.trim();
+  if (
+    phone &&
+    (!/^\+?[\d ()-]{7,30}$/.test(phone) || phone.replace(/\D/g, "").length < 7)
+  )
+    return "Enter a school phone number with at least seven digits, or leave it blank.";
+}
+
+function registrationError(error, verifying = false) {
+  const response = error.response;
+  if (response?.data?.code === "REGISTRATION_EMAIL_IN_USE")
+    return "This email is already registered. Sign in to your existing account or use another administrator email.";
+  if (response?.status === 429)
+    return "Too many requests. Wait before trying again. Repeated requests may require a ten-minute wait.";
+  if (verifying && [400, 403, 422].includes(response?.status))
+    return "We could not verify that code. Check the latest six-digit code or request another after the countdown.";
+  if ([400, 403, 409, 422].includes(response?.status))
+    return "Registration was not accepted. Check the administrator email and school details. If the school already exists, sign in or contact your provider.";
+  return verifying
+    ? "We could not confirm registration. Keep this page open and retry with the same code. Contact your provider if this continues."
+    : "Unable to reach the registration service. Check your connection and try again.";
+}
+
 export default function Register({ onComplete, onBack, onBusyChange }) {
   const [availability, setAvailability] = useState(null),
     [pending, setPending] = useState(null);
@@ -26,6 +67,7 @@ export default function Register({ onComplete, onBack, onBusyChange }) {
   });
   const [recipient, setRecipient] = useState("");
   const [expired, setExpired] = useState(false);
+  const [verification, setVerification] = useState("idle");
   const [screen, setScreen] = useState("details"),
     [delivery, setDelivery] = useState("queued"),
     [retryAt, setRetryAt] = useState(0),
@@ -41,10 +83,10 @@ export default function Register({ onComplete, onBack, onBusyChange }) {
     api
       .get("/registration")
       .then((r) => setAvailability(r.data))
-      .catch((e) => setError(errorMessage(e)));
+      .catch(() => setAvailability({ unavailable: true }));
   }, []);
   useEffect(() => {
-    if (!pending || done || expired) return;
+    if (!pending || done || expired || verification === "submitting") return;
     let active = true;
     const timer = setInterval(() => setClock(Date.now()), 1000);
     const refresh = async () => {
@@ -57,8 +99,17 @@ export default function Register({ onComplete, onBack, onBusyChange }) {
       } catch (e) {
         if (active) {
           setDelivery("unknown");
-          setError(errorMessage(e));
-          if (e.response?.status === 403) setExpired(true);
+          if (e.response?.status === 403) {
+            // Status also returns 403 for completed registrations. Keep the
+            // original proof available for the existing verify/complete retry.
+            if (verification === "interrupted") {
+              setDelivery("unconfirmed");
+              return;
+            }
+            setExpired(true);
+            setScreen("details");
+            setError("");
+          }
         }
       }
     };
@@ -69,20 +120,21 @@ export default function Register({ onComplete, onBack, onBusyChange }) {
       clearInterval(timer);
       clearInterval(poll);
     };
-  }, [pending, done, expired]);
+  }, [pending, done, expired, verification]);
   async function resend() {
     if (busy || remaining) return;
     setBusy(true);
     setError("");
     try {
       const { data } = await api.post("/registration/challenge", pending);
+      setVerification("idle");
       setPending(data);
       setCode("");
       setDelivery("queued");
       setRetryAt(Date.now() + 60000);
       setClock(Date.now());
     } catch (e) {
-      setError(errorMessage(e));
+      setError(registrationError(e));
       if (e.response?.status === 429) setRetryAt(Date.now() + 60000);
     } finally {
       setBusy(false);
@@ -90,10 +142,18 @@ export default function Register({ onComplete, onBack, onBusyChange }) {
   }
   async function submit(event) {
     event.preventDefault();
+    if (busy) return;
+    const verifying = pending && screen === "verify";
+    const validation = verifying
+      ? !/^\d{6}$/.test(code) &&
+        "Enter the six digits from your verification email."
+      : detailsError(account, school);
+    if (validation) return setError(validation);
     setError("");
     setBusy(true);
     try {
-      if (pending && screen === "verify") {
+      if (verifying) {
+        setVerification("submitting");
         const body = {
           registrationId: pending.registrationId,
           challengeId: pending.challengeId,
@@ -115,8 +175,6 @@ export default function Register({ onComplete, onBack, onBusyChange }) {
           confirmation: "",
         }));
       } else {
-        if (account.password !== account.confirmation)
-          throw new Error("Password confirmations must match.");
         const details = {
           account: {
             name: account.adminName,
@@ -131,6 +189,7 @@ export default function Register({ onComplete, onBack, onBusyChange }) {
             ? await api.post("/registration/challenge", { ...pending, details })
             : await api.post("/registration", details);
         setPending(response.data);
+        setVerification("idle");
         setExpired(false);
         setRecipient(account.email);
         setScreen("verify");
@@ -140,25 +199,21 @@ export default function Register({ onComplete, onBack, onBusyChange }) {
         setClock(Date.now());
       }
     } catch (e) {
-      setError(e.response ? errorMessage(e) : e.message);
+      if (verifying) {
+        const status = e.response?.status;
+        if (!status || status >= 500 || status === 408)
+          setVerification("interrupted");
+        else setVerification(status === 403 ? "idle" : verification);
+      }
+      setError(registrationError(e, verifying));
     } finally {
       setBusy(false);
     }
   }
   return (
-    <main className="login-page">
-      <section className="login-card">
-        <h1>Register your school</h1>
-        <p>
-          Create your school administrator account, verify your email, then
-          start a seven-day trial or activate a license supplied by the platform
-          owner.
-        </p>
-        {error && (
-          <p role="alert" className="alert error">
-            {error}
-          </p>
-        )}
+    <main className={onComplete ? "login-page" : "auth-page registration-page"}>
+      <section className={onComplete ? "login-card" : "auth-card"}>
+        <h1>{done ? "School registered" : "Register your school"}</h1>
         {done ? (
           <>
             <p>
@@ -180,8 +235,8 @@ export default function Register({ onComplete, onBack, onBusyChange }) {
                 School administrator sign in
               </button>
             ) : (
-              <Link to={"/school-login?school=" + done.schoolId}>
-                School administrator sign in
+              <Link to={"/?school=" + encodeURIComponent(done.schoolId)}>
+                Sign in as School Administrator
               </Link>
             )}
           </>
@@ -190,22 +245,27 @@ export default function Register({ onComplete, onBack, onBusyChange }) {
             <fieldset disabled={busy}>
               {screen === "verify" && pending ? (
                 <>
+                  <h2>Step 2 of 2 &middot; Verify your email</h2>
                   <p>
                     Enter the six-digit code for <strong>{recipient}</strong>.
                     Codes expire after ten minutes. If provisioning was
                     interrupted, retry the same code.
                   </p>
                   <p role="status" aria-live="polite">
-                    {delivery === "sent"
-                      ? "Your email was accepted by the email provider. Check your inbox and spam folder."
-                      : delivery === "queued"
-                        ? "Your email is queued for sending. This can take a minute."
-                        : "We cannot confirm email delivery yet. Check the address and spam folder. Wait for the countdown, then resend. If this continues, contact your provider; do not share your code or password."}
+                    {delivery === "unconfirmed"
+                      ? "Your school may already be registered. Retry the same code to confirm completion before requesting another."
+                      : delivery === "sent"
+                        ? "Your email was accepted by the email provider. Check your inbox and spam folder."
+                        : delivery === "queued"
+                          ? "Your email is queued for sending. This can take a minute."
+                          : "We cannot confirm email delivery yet. Check the address and spam folder. Wait for the countdown, then resend. If this continues, contact your provider; do not share your code or password."}
                   </p>
                   <label>
                     Email verification code
                     <input
                       required
+                      name="code"
+                      title="Enter the six digits from your verification email"
                       inputMode="numeric"
                       autoComplete="one-time-code"
                       pattern="[0-9]{6}"
@@ -247,6 +307,17 @@ export default function Register({ onComplete, onBack, onBusyChange }) {
                 </>
               ) : (
                 <>
+                  <h2>Step 1 of 2 &middot; Administrator and school details</h2>
+                  <p>
+                    Use an email you can open now. We will send a six-digit code
+                    to verify it. Your seven-day trial starts after
+                    verification, or you can choose an owner-issued license and
+                    activate it after sign-in.
+                  </p>
+                  <p>
+                    Enter your name, email, password, school name, country and
+                    town or city. Phone and street address are optional.
+                  </p>
                   {[
                     ["adminName", "Administrator name", "text"],
                     ["email", "Administrator email", "email"],
@@ -297,8 +368,10 @@ export default function Register({ onComplete, onBack, onBusyChange }) {
                     <LocationFields value={school} onChange={setSchool} />
                   </Suspense>
                   <label>
-                    School phone
+                    School phone (optional)
                     <input
+                      name="phone"
+                      type="tel"
                       maxLength={30}
                       value={school.phone}
                       onChange={(e) =>
@@ -362,21 +435,21 @@ export default function Register({ onComplete, onBack, onBusyChange }) {
                   )}
                   {expired && (
                     <p>
-                      Your previous code expired. Your details are retained;
-                      send a new code to continue.
+                      Your previous registration is no longer active. Your
+                      details are retained. Send a new code to continue.
                     </p>
                   )}
-                  {!pending &&
-                    (onBack ? (
-                      <button type="button" className="btn" onClick={onBack}>
-                        Back
-                      </button>
-                    ) : (
-                      <Link className="btn" to="/school-login">
-                        Back
-                      </Link>
-                    ))}
+                  {!pending && onBack && (
+                    <button type="button" className="btn" onClick={onBack}>
+                      Back
+                    </button>
+                  )}
                 </>
+              )}
+              {error && (
+                <p role="alert" className="alert error">
+                  {error}
+                </p>
               )}
               <button
                 className="btn primary"
@@ -397,12 +470,15 @@ export default function Register({ onComplete, onBack, onBusyChange }) {
           <p>
             {availability === null
               ? "Checking availability..."
-              : "Registration is unavailable. Ask your provider to configure the verified registration service. Existing schools can connect to their server or recover a verified backup."}
+              : availability.unavailable
+                ? "Unable to check registration availability. Check your connection and reload this page."
+                : "Registration is unavailable. Ask your provider to configure the verified registration service. Existing schools can connect to their server or recover a verified backup."}
           </p>
         )}
-        {!onComplete && (
+        {!onComplete && !done && !busy && (
           <p>
-            <Link to="/school-login">Existing school sign in</Link>
+            {pending && "Leaving this page clears the registration form. "}
+            <Link to="/">Back to BigiSchool sign in</Link>
           </p>
         )}
       </section>

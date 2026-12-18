@@ -15,8 +15,11 @@ try {
     app.locals.cloudBackups,
   );
   const stopCloudSync = app.locals.cloudSync.start();
-  const server = cloudPortalHandler(config, app).listen(config.PORT, () =>
-    console.log(`API listening on port ${config.PORT}`),
+  const isolated = process.argv.includes("--isolated-local");
+  const port = isolated ? 5001 : config.PORT;
+  const target = isolated ? { host: "127.0.0.1", port } : port;
+  const server = cloudPortalHandler(config, app).listen(target, () =>
+    console.log(`API listening on port ${port}`),
   );
   for (const signal of ["SIGINT", "SIGTERM"])
     process.on(signal, () => {

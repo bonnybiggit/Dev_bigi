@@ -1,0 +1,172 @@
+.landing .auth-topbar strong,
+.landing dialog a,
+.landing dialog > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.landing .auth-topbar strong {
+  font-size: 21px;
+  letter-spacing: -0.6px;
+}
+.landing .landing-panel {
+  display: grid;
+  grid-template-columns: 0.9fr 1.1fr;
+  width: min(100%, 940px);
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: 0 16px 54px #101e3817;
+  border: 1px solid var(--line);
+}
+.landing-intro {
+  background: linear-gradient(145deg, #101e38, #18466a);
+  color: white;
+  display: flex;
+  flex-direction: column;
+  padding: 52px 38px 20px;
+}
+.landing-intro span {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  font-weight: 700;
+}
+.landing-intro h1 {
+  font-size: clamp(34px, 4vw, 48px);
+  line-height: 1.1;
+  letter-spacing: -1.5px;
+  margin: 32px 0 16px;
+  color: white;
+}
+.landing-intro b {
+  display: block;
+  color: #f5c860;
+}
+.landing-intro p {
+  font-size: 16px;
+  line-height: 1.65;
+  color: #e2edfa;
+  margin: 0 0 24px;
+}
+.landing .campus {
+  width: 100%;
+  margin-top: auto;
+  color: #c7deef;
+}
+.landing .auth-card {
+  max-width: none;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 32px clamp(24px, 4vw, 52px);
+}
+.landing h2 {
+  margin: 0 0 14px;
+  font-size: 27px;
+  letter-spacing: -0.5px;
+}
+.landing-school {
+  margin: 0 0 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.landing .auth-form label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.landing .auth-form label :is(select, input) {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 0 12px;
+  height: 44px;
+  background: var(--surface-soft);
+  color: var(--text-main);
+  font-size: 16px;
+  font-weight: 400;
+}
+.landing .input-icon input {
+  font-size: 16px;
+}
+.landing select:focus-visible {
+  outline: 2px solid #e6b74a;
+}
+.landing .landing-link {
+  border: 0;
+  background: none;
+  padding: 6px 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.landing .landing-link {
+  align-self: flex-end;
+  font-size: 13px;
+  font-weight: 600;
+}
+.landing .auth-submit {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  font-size: 16px;
+}
+.landing-register {
+  font-size: 13px;
+  text-align: center;
+  line-height: 1.6;
+  margin: 18px 0 0;
+}
+.landing a {
+  color: inherit;
+  font-weight: 650;
+}
+.landing .landing-link:hover {
+  text-decoration: underline;
+}
+.landing dialog {
+  margin: auto;
+  width: min(420px, 92vw);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 26px;
+  background: var(--surface);
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+.landing dialog::backdrop {
+  background: #07162b99;
+}
+.landing dialog p {
+  line-height: 1.6;
+  margin-bottom: 24px;
+}
+.landing dialog > div {
+  justify-content: space-between;
+}
+@media (max-width: 760px) {
+  .landing .landing-panel {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 490px;
+  }
+  .landing-intro {
+    padding: 22px 20px;
+  }
+  .landing-intro :is(span, p, svg) {
+    display: none;
+  }
+  .landing-intro h1 {
+    margin: 0;
+    font-size: clamp(22px, 5vw, 28px);
+    letter-spacing: -0.7px;
+  }
+  .landing-intro b {
+    display: inline;
+  }
+  .landing .auth-card {
+    padding: 20px;
+  }
+}

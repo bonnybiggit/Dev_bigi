@@ -1,0 +1,59 @@
+.landing .install-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text-main);
+  font-size: 14px;
+  font-weight: 650;
+  min-height: 44px;
+  border-radius: 10px;
+  padding: 8px 14px;
+  margin-left: auto;
+  cursor: pointer;
+}
+.landing .install-trigger:hover {
+  border-color: var(--brand-gold);
+}
+.landing .install-dialog {
+  text-align: center;
+  max-height: 90dvh;
+  overflow: auto;
+  border-top: 4px solid var(--brand-gold);
+}
+.install-dialog img {
+  margin: 0 auto 14px;
+  display: block;
+}
+.landing .install-dialog p {
+  font-size: 15px;
+  margin: 8px 0 16px;
+}
+.install-dialog section {
+  text-align: left;
+}
+.install-dialog h3 {
+  font-weight: 700;
+  font-size: 16px;
+}
+.install-dialog .btn {
+  width: 100%;
+  min-height: 46px;
+  margin: 5px 0;
+}
+.install-dialog .btn.primary {
+  background: var(--brand-navy);
+  color: white;
+  border: 1px solid var(--brand-gold);
+}
+@media (max-width: 600px) {
+  .landing .auth-topbar {
+    flex-wrap: wrap;
+  }
+  .landing .install-trigger {
+    order: 3;
+    width: 100%;
+  }
+}
